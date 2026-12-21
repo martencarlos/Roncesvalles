@@ -36,4 +36,4 @@ MONGODB_URI="..." MONGODB_DB=production DATABASE_URL="..." pnpm db:verify
 
 ## Despliegue
 
-La app se despliega en Vercel. La rama de preproducción es `staging`; su entorno de Vercel usa una `DATABASE_URL` propia (endpoint *pooled*) que apunta a la rama `preproduction` del proyecto Neon `roncesvalles` en `aws-eu-central-1` (Fráncfort, la región europea más rápida medida desde Madrid). `vercel.json` fija las funciones en `mad1` (Madrid). No configures la base de datos de producción de Neon en el entorno Preview.
+La app se despliega en Vercel. La rama de preproducción es `staging`; su entorno de Vercel usa una `DATABASE_URL` propia (endpoint *pooled*) que apunta a la rama `preproduction` del proyecto Neon `roncesvalles` en `aws-eu-central-1` (Fráncfort, la región europea más rápida medida desde Madrid). `vercel.json` fija las funciones en `fra1` (Fráncfort), junto a la base de datos; Madrid ya no figura entre las regiones de cómputo vigentes de Vercel. No configures la base de datos de producción de Neon en el entorno Preview.
