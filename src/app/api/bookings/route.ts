@@ -17,6 +17,7 @@ import { findUserById } from '@/lib/repositories/users';
 import { isUniqueViolation } from '@/lib/postgres';
 import { sendPushToConserje } from '@/lib/push-service';
 import { isOffSeason } from '@/lib/export-utils';
+import { isBookingDayInPast, isStaffRole } from '@/lib/booking-policy';
 
 const MAX_PEOPLE_PER_TABLE = 8;
 
@@ -110,14 +111,24 @@ export async function POST(req: NextRequest) {
     }
     
     const currentUser = session.user;
-    
-    if (currentUser.role === 'admin' || currentUser.role === 'conserje') {
+    const isResident = currentUser.role === 'user';
+
+    // Residents and staff (on behalf of any apartment) can create bookings.
+    if (!isResident && !isStaffRole(currentUser.role)) {
       return NextResponse.json({ error: "No permission" }, { status: 403 });
     }
     
     const body = await req.json();
-    
-    if (currentUser.role === 'user' && body.apartmentNumber !== currentUser.apartmentNumber) {
+
+    const apartmentNumber = Number(body.apartmentNumber);
+    if (!Number.isInteger(apartmentNumber) || apartmentNumber < 1 || apartmentNumber > 48) {
+      return NextResponse.json(
+        { error: "Validación", message: "El número de apartamento debe estar entre 1 y 48." },
+        { status: 400 }
+      );
+    }
+
+    if (isResident && apartmentNumber !== currentUser.apartmentNumber) {
       return NextResponse.json({ error: "Only your own apt" }, { status: 403 });
     }
     
@@ -151,6 +162,27 @@ export async function POST(req: NextRequest) {
 
     // Date Setup
     const bookingDate = new Date(body.date);
+    if (Number.isNaN(bookingDate.getTime())) {
+      return NextResponse.json(
+        { error: "Validación", message: "La fecha de la reserva no es válida." },
+        { status: 400 }
+      );
+    }
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const bookingIsInPast = isBookingDayInPast(bookingDate);
+
+    if (isResident && bookingIsInPast) {
+      return NextResponse.json(
+        {
+          error: "No permitido",
+          message: "Los residentes no pueden reservar en fechas pasadas.",
+        },
+        { status: 403 }
+      );
+    }
+
     const startOfDay = new Date(bookingDate);
     startOfDay.setHours(0, 0, 0, 0);
     const endOfDay = new Date(bookingDate);
@@ -206,8 +238,6 @@ export async function POST(req: NextRequest) {
     }
 
     // --- CONCIERGE & CLEANING LOGIC ---
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
     const compareDate = new Date(bookingDate);
     compareDate.setHours(0, 0, 0, 0);
     
@@ -232,14 +262,16 @@ export async function POST(req: NextRequest) {
     // -------------------------------------
     
     const bookingData = {
-      apartmentNumber: body.apartmentNumber,
+      apartmentNumber,
       date: bookingDate,
       mealType: body.mealType as MealType,
       numberOfPeople,
       tables: requestedTables,
       prepararFuego: prepararFuego,
       reservaHorno: reservaHorno,
-      status: body.status || 'pending',
+      // Staff backfilling a booking for a past day are recording it for
+      // billing; it is already completed, not an upcoming pending booking.
+      status: bookingIsInPast ? 'completed' : body.status || 'pending',
       userId: currentUser.id, 
       noCleaningService: noCleaningService,
       // Internal notes are not set during user creation
@@ -261,12 +293,20 @@ export async function POST(req: NextRequest) {
         }
     }
     
-    const userRole = currentUser.role !== 'user' ? ` (${currentUser.role === 'it_admin' ? 'Admin IT' : ''})` : '';
+    const staffRoleLabel =
+      currentUser.role === 'it_admin'
+        ? 'Admin IT'
+        : currentUser.role === 'admin'
+          ? 'Administrador'
+          : currentUser.role === 'conserje'
+            ? 'Conserje'
+            : '';
+    const userRole = isStaffRole(currentUser.role) ? ` (${staffRoleLabel})` : '';
     await createActivityLog({
       action: 'create',
-      apartmentNumber: body.apartmentNumber,
+      apartmentNumber,
       userId: currentUser.id,
-      details: `${user ? user.name : 'Usuario'}${userRole} ha reservado para Apto. #${body.apartmentNumber} las mesas ${body.tables.join(', ')} para ${body.mealType === 'lunch' ? 'comida' : 'cena'} el ${new Date(body.date).toLocaleDateString('es-ES')}${additionalDetails}`,
+      details: `${user ? user.name : 'Usuario'}${userRole} ha reservado para Apto. #${apartmentNumber} las mesas ${requestedTables.join(', ')} para ${body.mealType === 'lunch' ? 'comida' : 'cena'} el ${new Date(body.date).toLocaleDateString('es-ES')}${additionalDetails}`,
     });
 
     // Notify conserje via push when a booking requires concierge service
@@ -280,7 +320,7 @@ export async function POST(req: NextRequest) {
       const fuegoLabel = prepararFuego ? ' · con fuego' : '';
       sendPushToConserje({
         title: '🔔 Nueva reserva con conserjería',
-        body: `Apto #${body.apartmentNumber} · ${mealLabel} · ${fechaStr}${fuegoLabel}`,
+        body: `Apto #${apartmentNumber} · ${mealLabel} · ${fechaStr}${fuegoLabel}`,
         tag: `concierge-service-${Date.now()}`,
       }).catch(console.error);
     }

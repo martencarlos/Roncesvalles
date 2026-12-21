@@ -43,6 +43,7 @@ import DeleteConfirmationDialog from "@/components/DeleteConfirmationDialog";
 import BookingNoteDialog from "@/components/BookingNoteDialog";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
+import { isBookingDayInPast, isStaffRole } from "@/lib/booking-policy";
 import {
   PageContainer,
   PageHeader,
@@ -356,14 +357,6 @@ export default function BookingsPage() {
   }, [blocks, effectiveDateFilter, selectedDate]);
 
   const handleCreateBooking = async (data: Partial<IBooking>) => {
-    // Prevent admin (read-only) from creating bookings
-    if (session?.user?.role === "admin") {
-      toast.error("Acceso Denegado", {
-        description: "No tiene permisos para crear reservas.",
-      });
-      return;
-    }
-
     try {
       // Ensure userId is included explicitly
       const bookingData = {
@@ -561,6 +554,8 @@ export default function BookingsPage() {
     session?.user?.role === "admin" || session?.user?.role === "conserje";
 
   const isRegularUser = session?.user?.role === "user";
+  const canCreateBooking =
+    isRegularUser || isStaffRole(session?.user?.role);
   const canExport =
     session?.user?.role === "admin" ||
     session?.user?.role === "it_admin" ||
@@ -569,6 +564,13 @@ export default function BookingsPage() {
   type MergedItem =
     | { kind: "booking"; item: IBooking }
     | { kind: "block"; item: IBlockedDate };
+
+  // Residents may browse past dates, but a new booking must start from today
+  // or later. Staff keep the selected date so they can backfill past bookings.
+  const newBookingInitialDate =
+    isRegularUser && isBookingDayInPast(selectedDate)
+      ? new Date()
+      : selectedDate;
 
   const MEAL_LABELS: Record<BlockedMealType, string> = {
     lunch: "Comida",
@@ -685,7 +687,7 @@ export default function BookingsPage() {
       title="Sin resultados"
       description={emptyDescription}
       action={
-        isRegularUser ? (
+        canCreateBooking ? (
           <Button onClick={handleNewBooking}>
             <PlusCircle className="h-4 w-4" />
             Nueva Reserva
@@ -709,7 +711,7 @@ export default function BookingsPage() {
           })}. Consulte la disponibilidad y gestione sus reservas.`}
           actions={
             <>
-              {isRegularUser && (
+              {canCreateBooking && (
                 <Button
                   onClick={handleNewBooking}
                   disabled={!!activeBlockedDate}
@@ -895,7 +897,7 @@ export default function BookingsPage() {
         onClose={() => setShowForm(false)}
         onSubmit={handleCreateBooking}
         initialData={{
-          date: selectedDate,
+          date: newBookingInitialDate,
           mealType: selectedMealType,
           apartmentNumber:
             session?.user?.role === "user"

@@ -16,6 +16,7 @@ import { findUserById } from "@/lib/repositories/users";
 import { isUniqueViolation } from "@/lib/postgres";
 import { sendPushToConserje } from "@/lib/push-service";
 import { isOffSeason } from "@/lib/export-utils";
+import { isBookingDayInPast } from "@/lib/booking-policy";
 
 const MAX_PEOPLE_PER_TABLE = 8;
 
@@ -192,6 +193,24 @@ export async function PUT(
     const effectiveDate = body.date
       ? new Date(body.date)
       : new Date(originalBooking.date);
+    if (Number.isNaN(effectiveDate.getTime())) {
+      return NextResponse.json(
+        { error: "Validación", message: "La fecha de la reserva no es válida." },
+        { status: 400 }
+      );
+    }
+
+    const bookingDayIsInPast = isBookingDayInPast(effectiveDate);
+    if (currentUser.role === "user" && bookingDayIsInPast) {
+      return NextResponse.json(
+        {
+          error: "No permitido",
+          message: "Los residentes no pueden reservar en fechas pasadas.",
+        },
+        { status: 403 }
+      );
+    }
+
     const checkMealType = body.mealType || originalBooking.mealType;
     const requestedTables = body.tables || originalBooking.tables;
     const effectiveNumberOfPeople =
@@ -362,7 +381,13 @@ export async function PUT(
       tables: requestedTables,
       prepararFuego: prepararFuego,
       reservaHorno: wantsOven,
-      status: body.status || originalBooking.status,
+      // Moving a pending booking to a past day is a staff backfill; it is
+      // already completed, not an upcoming pending booking.
+      status:
+        body.status ||
+        (bookingDayIsInPast && originalBooking.status === "pending"
+          ? "completed"
+          : originalBooking.status),
       userId: currentUser.id,
       noCleaningService: noCleaningService,
       cleaningHours: noCleaningService

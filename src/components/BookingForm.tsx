@@ -24,6 +24,7 @@ import { format, differenceInDays } from "date-fns";
 import "react-datepicker/dist/react-datepicker.css";
 import { CalendarIcon, ChevronDown, LockIcon, InfoIcon, AlertTriangle, ShieldAlert } from "lucide-react";
 import { isOffSeason } from "@/lib/export-utils";
+import { isBookingDayInPast, isStaffRole } from "@/lib/booking-policy";
 import { useSession } from "next-auth/react";
 import { getApartmentLabel } from "@/lib/utils";
 import {
@@ -106,6 +107,7 @@ const BookingForm: React.FC<BookingFormProps> = ({
 }) => {
   const { data: session } = useSession();
   const isRegularUser = session?.user?.role === "user";
+  const canBookPast = isStaffRole(session?.user?.role);
 
   const initialApartment = isRegularUser
     ? session?.user.apartmentNumber?.toString()
@@ -125,9 +127,15 @@ const BookingForm: React.FC<BookingFormProps> = ({
       ""
   );
 
-  const [date, setDate] = useState<Date>(
-    initialData?.date ? new Date(initialData.date) : new Date()
-  );
+  const [date, setDate] = useState<Date>(() => {
+    const initialDate = initialData?.date ? new Date(initialData.date) : new Date();
+    // A new resident booking never starts on a past day (for example when a
+    // past date was selected on the bookings page just to browse it).
+    if (!initialData?._id && !canBookPast && isBookingDayInPast(initialDate)) {
+      return new Date();
+    }
+    return initialDate;
+  });
   const [mealType, setMealType] = useState<MealType>(
     initialData?.mealType || "lunch"
   );
@@ -425,6 +433,17 @@ const BookingForm: React.FC<BookingFormProps> = ({
     e.preventDefault();
     setError("");
 
+    // Residents cannot create a booking for a past day or move one there.
+    // Staff can backfill past bookings on behalf of any apartment.
+    if (!canBookPast && isBookingDayInPast(date)) {
+      const message = isRegularUser
+        ? "Los residentes no pueden reservar en fechas pasadas."
+        : "No tiene permiso para reservar en fechas pasadas.";
+      setError(message);
+      toast.error("Error de Validación", { description: message });
+      return;
+    }
+
     // Block check guard
     if (dateBlock) {
       setError(
@@ -527,7 +546,7 @@ const BookingForm: React.FC<BookingFormProps> = ({
             <DatePicker
               selected={date}
               onChange={(date: Date | null) => date && setDate(date)}
-              minDate={new Date()}
+              minDate={canBookPast ? undefined : new Date()}
               dateFormat="d MMMM, yyyy"
               locale="es"
               onFocus={(e) => e.target.blur()}
@@ -567,6 +586,12 @@ const BookingForm: React.FC<BookingFormProps> = ({
               <span>Fechas con reservas</span>
             </div>
           </div>
+          {canBookPast && isBookingDayInPast(date) && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              Está creando una reserva en una fecha pasada. Se guardará como
+              completada para su facturación.
+            </p>
+          )}
         </div>
       </div>
 
