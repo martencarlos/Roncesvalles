@@ -44,9 +44,7 @@ CREATE TABLE IF NOT EXISTS bookings (
   CONSTRAINT bookings_meal_type_check CHECK (meal_type IN ('lunch', 'dinner')),
   CONSTRAINT bookings_number_of_people_check CHECK (number_of_people >= 1),
   CONSTRAINT bookings_tables_length_check CHECK (cardinality(tables) BETWEEN 1 AND 6),
-  -- 'confirmed' is a legacy status present in production data; the current UI
-  -- only treats pending/completed/cancelled specially.
-  CONSTRAINT bookings_status_check CHECK (status IN ('pending', 'completed', 'cancelled', 'confirmed')),
+  CONSTRAINT bookings_status_check CHECK (status IN ('pending', 'completed', 'cancelled')),
   CONSTRAINT bookings_cleaning_hours_check CHECK (cleaning_hours IS NULL OR cleaning_hours >= 0)
 );
 

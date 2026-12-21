@@ -32,7 +32,16 @@ MONGODB_URI="..." MONGODB_DB=production DATABASE_URL="..." pnpm db:import
 MONGODB_URI="..." MONGODB_DB=production DATABASE_URL="..." pnpm db:verify
 ```
 
-`pnpm db:import --replace` vacía las tablas de destino antes de importar; úsalo solo en una rama desechable. La importación es transaccional. Los documentos históricos de reservas contienen campos que ya no usa la aplicación (`__v`, `finalAttendees`, `notes`, `reservaBrasa`), además del estado histórico `confirmed`; se conservan en `bookings.legacy_data` y en la columna `status` respectivamente. El índice TTL de `password_resets` se sustituye por una limpieza de tokens caducados hace más de 30 días al solicitar un restablecimiento.
+`pnpm db:import --replace` vacía las tablas de destino antes de importar; úsalo solo en una rama desechable. La importación es transaccional. Los documentos históricos de reservas contienen campos que ya no usa la aplicación (`__v`, `finalAttendees`, `notes`, `reservaBrasa`), que se conservan en `bookings.legacy_data`. El estado histórico `confirmed` se normaliza a `completed` durante la importación y los asistentes finales confirmados (`finalAttendees`) pasan a ser `number_of_people`; si el aforo cambió, la estimación original queda en `legacy_data.originalNumberOfPeople`. El índice TTL de `password_resets` se sustituye por una limpieza de tokens caducados hace más de 30 días al solicitar un restablecimiento.
+
+Para reparar una base ya migrada que aún tenga reservas `confirmed`:
+
+```bash
+DATABASE_URL="postgresql://…" pnpm db:repair-legacy-bookings          # simulación, no escribe
+DATABASE_URL="postgresql://…" pnpm db:repair-legacy-bookings -- --apply
+```
+
+La reparación es transaccional e idempotente: pasa esas reservas a `completed`, sustituye `number_of_people` por `finalAttendees` cuando existe y endurece `bookings_status_check` para aceptar solo `pending`, `completed` y `cancelled`. No modifica las reservas que ya están en un estado canónico.
 
 ## Despliegue
 

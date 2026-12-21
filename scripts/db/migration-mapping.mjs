@@ -1,3 +1,5 @@
+import { normalizeLegacyBooking } from './legacy-bookings.mjs';
+
 const BOOKING_COLUMNS = [
   'apartment_number', 'date', 'meal_type', 'number_of_people', 'tables',
   'preparar_fuego', 'reserva_horno', 'status', 'internal_notes', 'user_id',
@@ -55,30 +57,42 @@ export async function readMongoDataset(mongoDb) {
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,
     })),
-    bookings: bookings.map((doc) => ({
-      id: toId(doc._id),
-      apartmentNumber: doc.apartmentNumber,
-      date: doc.date,
-      mealType: doc.mealType,
-      numberOfPeople: doc.numberOfPeople,
-      tables: [...doc.tables],
-      prepararFuego: doc.prepararFuego ?? false,
-      reservaHorno: doc.reservaHorno ?? false,
-      status: doc.status,
-      internalNotes: doc.internalNotes ?? '',
-      userId: doc.userId,
-      noCleaningService: doc.noCleaningService ?? false,
-      cleaningHours: doc.cleaningHours ?? null,
-      createdAt: doc.createdAt,
-      updatedAt: doc.updatedAt,
+    bookings: bookings.map((doc) => {
       // Preserve __v and historical fields (finalAttendees, notes, reservaBrasa)
-      // without changing the current API contract.
-      legacyData: Object.fromEntries(
+      // without exposing them to the current API contract.
+      const legacyData = Object.fromEntries(
         Object.entries(doc)
           .filter(([key]) => !knownBookingFields.has(key))
           .map(([key, value]) => [key, toPlainJson(value)])
-      ),
-    })),
+      );
+      // Normalize the retired "confirmed" state while importing so a migrated
+      // branch never contains bookings that are invisible to completed-only
+      // billing reports. The original estimate is retained in legacyData.
+      const normalized = normalizeLegacyBooking({
+        status: doc.status,
+        numberOfPeople: doc.numberOfPeople,
+        legacyData,
+      });
+
+      return {
+        id: toId(doc._id),
+        apartmentNumber: doc.apartmentNumber,
+        date: doc.date,
+        mealType: doc.mealType,
+        numberOfPeople: normalized.numberOfPeople,
+        tables: [...doc.tables],
+        prepararFuego: doc.prepararFuego ?? false,
+        reservaHorno: doc.reservaHorno ?? false,
+        status: normalized.status,
+        internalNotes: doc.internalNotes ?? '',
+        userId: doc.userId,
+        noCleaningService: doc.noCleaningService ?? false,
+        cleaningHours: doc.cleaningHours ?? null,
+        createdAt: doc.createdAt,
+        updatedAt: doc.updatedAt,
+        legacyData: normalized.legacyData,
+      };
+    }),
     blockedDates: blockedDates.map((doc) => ({
       id: toId(doc._id),
       date: doc.date,

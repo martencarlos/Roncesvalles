@@ -11,7 +11,8 @@ Community space booking app (Spanish UI). Next.js 16 App Router + React 19, Next
 - Schema: `pnpm db:schema` (uses `DATABASE_URL`; idempotent)
 - MongoDB → PostgreSQL import: `pnpm db:import` (or `pnpm db:import --replace` on a disposable target)
 - Row-by-row migration verification: `pnpm db:verify`
-- No tests configured.
+- Legacy booking repair: `pnpm db:repair-legacy-bookings` (dry run; pass `-- --apply` to write)
+- Tests: `pnpm test` (Node's built-in test runner for the migration normalization helpers)
 
 ## Env
 

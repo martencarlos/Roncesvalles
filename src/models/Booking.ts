@@ -1,6 +1,5 @@
 export type MealType = "lunch" | "dinner";
-// "confirmed" appears in historical production documents.
-export type BookingStatus = "pending" | "completed" | "cancelled" | "confirmed";
+export type BookingStatus = "pending" | "completed" | "cancelled";
 
 export interface IBooking {
   apartmentNumber: number;
