@@ -1,506 +1,313 @@
 export const dynamic = 'force-dynamic';
 // src/app/api/dashboard/route.ts
 import { NextResponse } from "next/server";
-import connectDB from "@/lib/mongodb";
-import User from "@/models/User";
-import Booking from "@/models/Booking";
-import { authenticate } from "@/lib/auth-utils";
-import LoginEvent from "@/models/LoginEvent";
 import { subMonths, startOfMonth, endOfMonth } from "date-fns";
-import ActivityLog from "@/models/ActivityLog";
-import { PasswordReset } from "@/models/PasswordReset";
+import { authenticate } from "@/lib/auth-utils";
+import { query } from "@/lib/postgres";
+import { findUsersByIds } from "@/lib/repositories/users";
+import { listRecentSuccessfulLoginEvents } from "@/lib/repositories/login-events";
 
 export async function GET() {
   try {
-    // Authenticate the request
     const user = await authenticate(["it_admin"]);
-    
+
     if (!user) {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    
-    await connectDB();
-    
-    // Run these major operations in parallel
+
     const [userStats, bookingStats, loginStats] = await Promise.all([
       getUserStats(),
       getBookingStats(),
-      getLoginStats() // Direct function call instead of nested API request
+      getLoginStats(),
     ]);
-    
+
     return NextResponse.json({
       userStats: {
         ...userStats,
-        loginActivity: loginStats.loginActivity 
+        loginActivity: loginStats.loginActivity,
       },
-      bookingStats
+      bookingStats,
     });
-    
   } catch (error) {
     console.error('Error in dashboard API:', error);
-    return NextResponse.json(
-      { error: "Failed to fetch dashboard data" },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Failed to fetch dashboard data" }, { status: 500 });
   }
 }
 
-// New function to get login stats directly instead of via API call
+async function countRows(sql: string, params: unknown[] = []): Promise<number> {
+  const rows = await query<{ count: number }>(sql, params);
+  return rows[0].count;
+}
+
+const MONTH_NAMES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+
 async function getLoginStats() {
-  try {
-    // Calculate monthly login counts for the past 12 months
-    const today = new Date();
-    const twelveMonthsAgo = new Date();
-    twelveMonthsAgo.setMonth(today.getMonth() - 11);
-    twelveMonthsAgo.setDate(1);
-    twelveMonthsAgo.setHours(0, 0, 0, 0);
-    
-    // Run these operations in parallel
-    const [monthlyLoginData, userLoginCounts, totalLogins] = await Promise.all([
-      // Get monthly login counts
-      LoginEvent.aggregate([
-        { 
-          $match: { 
-            success: true,
-            timestamp: { $gte: twelveMonthsAgo } 
-          } 
-        },
-        {
-          $group: {
-            _id: { 
-              year: { $year: "$timestamp" },
-              month: { $month: "$timestamp" }
-            },
-            count: { $sum: 1 }
-          }
-        },
-        { $sort: { "_id.year": 1, "_id.month": 1 } }
-      ]),
-      
-      // Get logins per user
-      LoginEvent.aggregate([
-        { $match: { success: true } },
-        { 
-          $group: {
-            _id: "$userId",
-            count: { $sum: 1 }
-          }
-        },
-        { $sort: { count: -1 } },
-        { $limit: 50 } // Get top 50 users
-      ]),
-      
-      // Calculate total logins
-      LoginEvent.countDocuments({ success: true })
-    ]);
-    
-    // Get user details for the login counts - OPTIMIZED VERSION
-    const userIds = userLoginCounts.map(entry => entry._id);
-    const users = await User.find({ _id: { $in: userIds } }, {
-      _id: 1,
-      name: 1,
-      apartmentNumber: 1
-    });
-    
-    // Create a map for quick user lookup
-    const userMap = new Map();
-    users.forEach(user => {
-      userMap.set(user._id.toString(), user);
-    });
-    
-    // Map user details to login counts using the map for faster lookups
-    const loginsByUser = userLoginCounts.map(loginEntry => {
-      const userDetails = userMap.get(loginEntry._id);
-      return {
-        userId: loginEntry._id,
-        name: userDetails?.name || "Usuario desconocido",
-        apartmentNumber: userDetails?.apartmentNumber,
-        count: loginEntry.count
-      };
-    });
-    
-    // OPTIMIZED RECENT LOGINS - Get user data in bulk instead of per login
-    // Get recent logins
-    const recentLogins = await LoginEvent.find({ success: true })
-      .sort({ timestamp: -1 })
-      .limit(100);
-    
-    // Extract unique user IDs from recent logins
-    const recentUserIds = [...new Set(recentLogins.map(login => login.userId))];
-    
-    // Fetch all needed users in a single query
-    const recentUsers = await User.find({ _id: { $in: recentUserIds } }, {
-      _id: 1,
-      name: 1,
-      apartmentNumber: 1
-    });
-    
-    // Create a map for quick lookups
-    const recentUserMap = new Map();
-    recentUsers.forEach(user => {
-      recentUserMap.set(user._id.toString(), user);
-    });
-    
-    // Map user data to logins without additional queries
-    const processedRecentLogins = recentLogins.map(login => {
-      const user = recentUserMap.get(login.userId);
-      
-      return {
-        id: login._id,
-        userId: login.userId,
-        userName: user?.name || "Usuario desconocido",
-        apartmentNumber: user?.apartmentNumber,
-        timestamp: login.timestamp,
-        deviceType: login.deviceType,
-        browser: login.browser,
-        location: login.location,
-        ipAddress: login.ipAddress
-      };
-    });
-    
-    // Transform monthly data into proper format
-    const monthNames = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
-    
-    // Create array with all 12 months
-    const loginsByMonth = Array(12).fill(0).map((_, index) => {
-      const monthIndex = (today.getMonth() - 11 + index + 12) % 12;
-      const year = today.getFullYear() - (monthIndex > today.getMonth() ? 1 : 0);
-      
-      return {
-        month: monthNames[monthIndex],
-        year,
-        count: 0
-      };
-    });
-    
-    // Fill in actual data
-    monthlyLoginData.forEach(item => {
-      const monthIndex = item._id.month - 1; // MongoDB months are 1-12
-      const year = item._id.year;
-      
-      // Find corresponding month in our array
-      const targetIndex = loginsByMonth.findIndex(m => {
-        return m.month === monthNames[monthIndex] && m.year === year;
-      });
-      
-      if (targetIndex !== -1) {
-        loginsByMonth[targetIndex].count = item.count;
-      }
-    });
-    
-    // Return login statistics
-    return {
-      loginActivity: {
-        totalLogins,
-        loginsByUser,
-        recentLogins: processedRecentLogins,
-        loginsByMonth: loginsByMonth.map(month => ({
-          month: `${month.month}`,
-          count: month.count
-        }))
-      }
-    };
-    
-  } catch (error) {
-    console.error('Error getting login statistics:', error);
-    throw error;
-  }
-}
+  const today = new Date();
+  const twelveMonthsAgo = new Date();
+  twelveMonthsAgo.setMonth(today.getMonth() - 11);
+  twelveMonthsAgo.setDate(1);
+  twelveMonthsAgo.setHours(0, 0, 0, 0);
 
+  const [monthlyLoginData, userLoginCounts, totalLogins] = await Promise.all([
+    query<{ year: number; month: number; count: number }>(
+      `SELECT EXTRACT(YEAR FROM timestamp AT TIME ZONE 'UTC')::int AS year,
+              EXTRACT(MONTH FROM timestamp AT TIME ZONE 'UTC')::int AS month,
+              count(*)::int AS count
+       FROM login_events
+       WHERE success = true AND timestamp >= $1
+       GROUP BY 1, 2
+       ORDER BY 1, 2`,
+      [twelveMonthsAgo]
+    ),
+    query<{ user_id: string; count: number }>(
+      `SELECT user_id, count(*)::int AS count
+       FROM login_events
+       WHERE success = true
+       GROUP BY user_id
+       ORDER BY count DESC, user_id ASC
+       LIMIT 50`
+    ),
+    countRows('SELECT count(*)::int AS count FROM login_events WHERE success = true'),
+  ]);
+
+  const users = await findUsersByIds(userLoginCounts.map((entry) => entry.user_id));
+  const userMap = new Map(users.map((user) => [user._id, user]));
+  const loginsByUser = userLoginCounts.map((loginEntry) => {
+    const userDetails = userMap.get(loginEntry.user_id);
+    return {
+      userId: loginEntry.user_id,
+      name: userDetails?.name || "Usuario desconocido",
+      apartmentNumber: userDetails?.apartmentNumber,
+      count: loginEntry.count,
+    };
+  });
+
+  const recentLogins = await listRecentSuccessfulLoginEvents(100);
+  const recentUserIds = [...new Set(recentLogins.map((login) => login.userId))];
+  const recentUsers = await findUsersByIds(recentUserIds);
+  const recentUserMap = new Map(recentUsers.map((user) => [user._id, user]));
+  const processedRecentLogins = recentLogins.map((login) => {
+    const loginUser = recentUserMap.get(login.userId);
+    return {
+      id: login._id,
+      userId: login.userId,
+      userName: loginUser?.name || "Usuario desconocido",
+      apartmentNumber: loginUser?.apartmentNumber,
+      timestamp: login.timestamp,
+      deviceType: login.deviceType,
+      browser: login.browser,
+      location: login.location,
+      ipAddress: login.ipAddress,
+    };
+  });
+
+  const loginsByMonth = Array(12).fill(0).map((_, index) => {
+    const monthIndex = (today.getMonth() - 11 + index + 12) % 12;
+    const year = today.getFullYear() - (monthIndex > today.getMonth() ? 1 : 0);
+    return { month: MONTH_NAMES[monthIndex], year, count: 0 };
+  });
+
+  monthlyLoginData.forEach((item) => {
+    const monthIndex = item.month - 1;
+    const targetIndex = loginsByMonth.findIndex(
+      (month) => month.month === MONTH_NAMES[monthIndex] && month.year === item.year
+    );
+    if (targetIndex !== -1) {
+      loginsByMonth[targetIndex].count = item.count;
+    }
+  });
+
+  return {
+    loginActivity: {
+      totalLogins,
+      loginsByUser,
+      recentLogins: processedRecentLogins,
+      loginsByMonth: loginsByMonth.map((month) => ({ month: month.month, count: month.count })),
+    },
+  };
+}
 
 async function getUserStats() {
-  // Get total users
-  const totalUsers = await User.countDocuments();
-  
-  // Get users by role
-  const usersByRole = {
-    user: await User.countDocuments({ role: "user" }),
-    admin: await User.countDocuments({ role: "admin" }),
-    it_admin: await User.countDocuments({ role: "it_admin" })
-  };
-  
-  // Get new users this month
   const now = new Date();
   const startOfCurrentMonth = startOfMonth(now);
-  const newUsersThisMonth = await User.countDocuments({
-    createdAt: { $gte: startOfCurrentMonth }
-  });
-  
-  // Get new users trend for the last 12 months
-  const newUsersTrend = [];
-  for (let i = 11; i >= 0; i--) {
-    const monthStart = startOfMonth(subMonths(now, i));
-    const monthEnd = endOfMonth(subMonths(now, i));
-    
-    const count = await User.countDocuments({
-      createdAt: {
-        $gte: monthStart,
-        $lte: monthEnd
-      }
-    });
-    
-    newUsersTrend.push(count);
-  }
-  
-  // Get real device usage statistics from LoginEvent
-  const deviceUsageStats = await LoginEvent.aggregate([
-    { $match: { success: true } },
-    {
-      $group: {
-        _id: "$deviceType",
-        count: { $sum: 1 }
-      }
-    }
+
+  const [
+    totalUsers,
+    regularUsers,
+    adminUsers,
+    itAdmins,
+    newUsersThisMonth,
+    deviceUsageStats,
+    totalPasswordResets,
+    bookingsPerUser,
+  ] = await Promise.all([
+    countRows('SELECT count(*)::int AS count FROM users'),
+    countRows("SELECT count(*)::int AS count FROM users WHERE role = 'user'"),
+    countRows("SELECT count(*)::int AS count FROM users WHERE role = 'admin'"),
+    countRows("SELECT count(*)::int AS count FROM users WHERE role = 'it_admin'"),
+    countRows('SELECT count(*)::int AS count FROM users WHERE created_at >= $1', [startOfCurrentMonth]),
+    query<{ device_type: string; count: number }>(
+      `SELECT device_type, count(*)::int AS count
+       FROM login_events WHERE success = true GROUP BY device_type`
+    ),
+    countRows('SELECT count(*)::int AS count FROM password_resets'),
+    query<{ name: string; apartment_number: number | null; actions: number }>(
+      `SELECT u.name, u.apartment_number, b.bookings::int AS actions
+       FROM (
+         SELECT user_id, count(*)::int AS bookings
+         FROM bookings GROUP BY user_id ORDER BY bookings DESC, user_id ASC LIMIT 6
+       ) b
+       JOIN users u ON u.id = b.user_id
+       ORDER BY b.bookings DESC, u.id ASC`
+    ),
   ]);
-  
-  // Calculate percentages for device usage
+
+  const newUsersTrend = await Promise.all(
+    Array.from({ length: 12 }, (_, index) => {
+      const month = subMonths(now, 11 - index);
+      return countRows(
+        'SELECT count(*)::int AS count FROM users WHERE created_at >= $1 AND created_at <= $2',
+        [startOfMonth(month), endOfMonth(month)]
+      );
+    })
+  );
+
   const totalDeviceCount = deviceUsageStats.reduce((sum, item) => sum + item.count, 0);
-  const sessionsByDevice = {
-    desktop: 0,
-    mobile: 0,
-    tablet: 0
-  };
-  
+  const sessionsByDevice = { desktop: 0, mobile: 0, tablet: 0 };
   if (totalDeviceCount > 0) {
-    deviceUsageStats.forEach(item => {
-      if (item._id in sessionsByDevice) {
-        const deviceType = item._id as keyof typeof sessionsByDevice;
+    deviceUsageStats.forEach((item) => {
+      if (item.device_type in sessionsByDevice) {
+        const deviceType = item.device_type as keyof typeof sessionsByDevice;
         sessionsByDevice[deviceType] = Math.round((item.count / totalDeviceCount) * 100);
       }
     });
   }
-  
-  // Get total password resets count - updated to count all resets regardless of status
-  const totalPasswordResets = await PasswordReset.countDocuments();
-  
-  // Get password reset trends for the last 12 months - updated to include completed resets
-  const monthNames = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
-  const passwordResetTrends = [];
-  
-  for (let i = 11; i >= 0; i--) {
-    const monthStart = startOfMonth(subMonths(now, i));
-    const monthEnd = endOfMonth(subMonths(now, i));
-    const monthIndex = (now.getMonth() - i + 12) % 12; // Calculate which month this is
-    
-    const count = await PasswordReset.countDocuments({
-      createdAt: {
-        $gte: monthStart,
-        $lte: monthEnd
-      }
-    });
-    
-    passwordResetTrends.push({
-      month: monthNames[monthIndex],
-      resets: count
-    });
-  }
-  
-  // Get most active users based on bookings
-  const bookingsPerUser = await Booking.aggregate([
-    {
-      $group: {
-        _id: "$userId",
-        bookings: { $sum: 1 }
-      }
-    },
-    { $sort: { bookings: -1 } },
-    { $limit: 6 }
-  ]);
-  
-  // Get user details for the most active users
-  const mostActiveUserIds = bookingsPerUser.map(user => user._id);
-  const mostActiveUsers = await User.find(
-    { _id: { $in: mostActiveUserIds } },
-    { name: 1, apartmentNumber: 1 }
+
+  const passwordResetTrends = await Promise.all(
+    Array.from({ length: 12 }, async (_, index) => {
+      const monthStart = startOfMonth(subMonths(now, 11 - index));
+      const monthEnd = endOfMonth(subMonths(now, 11 - index));
+      const monthIndex = (now.getMonth() - (11 - index) + 12) % 12;
+      const count = await countRows(
+        'SELECT count(*)::int AS count FROM password_resets WHERE created_at >= $1 AND created_at <= $2',
+        [monthStart, monthEnd]
+      );
+      return { month: MONTH_NAMES[monthIndex], resets: count };
+    })
   );
-  
-  // Map booking counts to user details
-  const mostActiveUsersList = mostActiveUsers.map(user => {
-    const bookingCount = bookingsPerUser.find(
-      b => b._id.toString() === user._id.toString()
-    );
-    return {
-      name: user.name,
-      apartmentNumber: user.apartmentNumber,
-      actions: bookingCount ? bookingCount.bookings : 0
-    };
-  }).sort((a, b) => b.actions - a.actions);
-  
-  // Get actual geographic distribution from LoginEvent
-  const geographicData = await LoginEvent.aggregate([
-    { $match: { success: true } },
-    {
-      $group: {
-        _id: "$location",
-        count: { $sum: 1 }
-      }
-    },
-    { $sort: { count: -1 } },
-    { $limit: 5 }
-  ]);
-  
-  // Transform geographic data to the required format
-  const geographicDistribution = geographicData.map(item => ({
-    location: item._id || "Desconocido",
-    count: item.count
+
+  const geographicData = await query<{ location: string; count: number }>(
+    `SELECT location, count(*)::int AS count
+     FROM login_events WHERE success = true
+     GROUP BY location ORDER BY count DESC LIMIT 5`
+  );
+  const geographicDistribution = geographicData.map((item) => ({
+    location: item.location || "Desconocido",
+    count: item.count,
   }));
-  
-  // Add "Otros" category if we have more than 5 locations
-  const totalLogins = await LoginEvent.countDocuments({ success: true });
+  const totalLogins = await countRows(
+    'SELECT count(*)::int AS count FROM login_events WHERE success = true'
+  );
   const topLocationsCount = geographicDistribution.reduce((sum, item) => sum + item.count, 0);
-  
   if (topLocationsCount < totalLogins) {
-    geographicDistribution.push({
-      location: "Otros",
-      count: totalLogins - topLocationsCount
-    });
+    geographicDistribution.push({ location: "Otros", count: totalLogins - topLocationsCount });
   }
-  
-  // Return user statistics
+
   return {
     totalUsers,
-    usersByRole,
+    usersByRole: { user: regularUsers, admin: adminUsers, it_admin: itAdmins },
     newUsersThisMonth,
     newUsersTrend,
     passwordResets: totalPasswordResets,
     passwordResetTrends,
-    mostActiveUsers: mostActiveUsersList,
+    mostActiveUsers: bookingsPerUser.map((row) => ({
+      name: row.name,
+      ...(row.apartment_number !== null ? { apartmentNumber: row.apartment_number } : {}),
+      actions: row.actions,
+    })),
     sessionsByDevice,
-    geographicDistribution
+    geographicDistribution,
   };
 }
 
-// Update the getBookingStats function to track cancellations from activity logs
 async function getBookingStats() {
-  // Existing code for basic stats
-  const totalBookings = await Booking.countDocuments();
-  const totalConfirmed = await Booking.countDocuments({ status: "completed" });
-  const totalPending = await Booking.countDocuments({ status: "pending" });
-  
-  // For cancelled bookings, get both the ones with cancelled status and count from activity logs
-  const totalCancelledStatus = await Booking.countDocuments({ status: "cancelled" });
-  
-  // Get cancellations from activity logs (this captures the deleted bookings)
-  const cancellationLogs = await ActivityLog.countDocuments({ action: "delete" });
-  
-  // Total cancelled is the sum of currently cancelled bookings plus deleted bookings
-  const totalCancelled = totalCancelledStatus + cancellationLogs;
-  
-  // The rest of your existing code...
   const now = new Date();
-  const bookingsByMonth = [];
-  const monthNames = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
-  
-  for (let i = 11; i >= 0; i--) {
-    const monthStart = startOfMonth(subMonths(now, i));
-    const monthEnd = endOfMonth(subMonths(now, i));
-    
-    const count = await Booking.countDocuments({
-      date: {
-        $gte: monthStart,
-        $lte: monthEnd
-      }
-    });
-    
-    const monthIndex = (now.getMonth() - i + 12) % 12;
-    bookingsByMonth.push({
-      month: monthNames[monthIndex],
-      count
-    });
-  }
-  
-  // Get bookings by meal type
-  const lunchBookings = await Booking.countDocuments({ mealType: "lunch" });
-  const dinnerBookings = await Booking.countDocuments({ mealType: "dinner" });
-  
-  const bookingsByType = {
-    lunch: lunchBookings,
-    dinner: dinnerBookings
-  };
-  
-  // Get average attendees
-  const attendeesData = await Booking.aggregate([
-    {
-      $match: { status: "completed" }
-    },
-    {
-      $group: {
-        _id: null,
-        totalAttendees: { $sum: "$numberOfPeople" },
-        count: { $sum: 1 }
-      }
-    }
+  const [
+    totalBookings,
+    totalConfirmed,
+    totalPending,
+    totalCancelledStatus,
+    cancellationLogs,
+    lunchBookings,
+    dinnerBookings,
+    bookingModifications,
+    fuegoCount,
+    hornoCount,
+    attendeesData,
+    mostBookedApartments,
+    tableData,
+  ] = await Promise.all([
+    countRows('SELECT count(*)::int AS count FROM bookings'),
+    countRows("SELECT count(*)::int AS count FROM bookings WHERE status = 'completed'"),
+    countRows("SELECT count(*)::int AS count FROM bookings WHERE status = 'pending'"),
+    countRows("SELECT count(*)::int AS count FROM bookings WHERE status = 'cancelled'"),
+    countRows("SELECT count(*)::int AS count FROM activity_logs WHERE action = 'delete'"),
+    countRows("SELECT count(*)::int AS count FROM bookings WHERE meal_type = 'lunch'"),
+    countRows("SELECT count(*)::int AS count FROM bookings WHERE meal_type = 'dinner'"),
+    countRows("SELECT count(*)::int AS count FROM activity_logs WHERE action = 'update'"),
+    countRows('SELECT count(*)::int AS count FROM bookings WHERE preparar_fuego = true'),
+    countRows('SELECT count(*)::int AS count FROM bookings WHERE reserva_horno = true'),
+    query<{ total: number; count: number }>(
+      `SELECT COALESCE(sum(number_of_people), 0)::int AS total, count(*)::int AS count
+       FROM bookings WHERE status = 'completed'`
+    ),
+    query<{ apartment_number: number; bookings: number }>(
+      `SELECT apartment_number, count(*)::int AS bookings
+       FROM bookings GROUP BY apartment_number ORDER BY bookings DESC LIMIT 5`
+    ),
+    query<{ table_number: number; count: number }>(
+      `SELECT t AS table_number, count(*)::int AS count
+       FROM bookings b CROSS JOIN LATERAL unnest(b.tables) AS t
+       GROUP BY t ORDER BY count DESC`
+    ),
   ]);
-  
-  const averageAttendees = attendeesData.length > 0
-    ? attendeesData[0].totalAttendees / attendeesData[0].count
+
+  const bookingsByMonth = await Promise.all(
+    Array.from({ length: 12 }, async (_, index) => {
+      const monthStart = startOfMonth(subMonths(now, 11 - index));
+      const monthEnd = endOfMonth(subMonths(now, 11 - index));
+      const monthIndex = (now.getMonth() - (11 - index) + 12) % 12;
+      const count = await countRows(
+        'SELECT count(*)::int AS count FROM bookings WHERE date >= $1 AND date <= $2',
+        [monthStart, monthEnd]
+      );
+      return { month: MONTH_NAMES[monthIndex], count };
+    })
+  );
+
+  const averageAttendees = attendeesData[0].count > 0
+    ? attendeesData[0].total / attendeesData[0].count
     : 0;
-  
-  // Get most booked apartments
-  const bookingsPerApartment = await Booking.aggregate([
-    {
-      $group: {
-        _id: "$apartmentNumber",
-        bookings: { $sum: 1 }
-      }
-    },
-    { $sort: { bookings: -1 } },
-    { $limit: 5 }
-  ]);
-  
-  const mostBookedApartments = bookingsPerApartment.map(apt => ({
-    apartmentNumber: apt._id,
-    bookings: apt.bookings
-  }));
-  
-  // Get booking modifications from activity logs
-  const bookingModifications = await ActivityLog.countDocuments({ action: "update" });
-  
-  // Cancellations are now properly tracked
-  const bookingCancellations = totalCancelled;
-  
-  // Get most used tables
-  const tableData = await Booking.aggregate([
-    { $unwind: "$tables" },
-    {
-      $group: {
-        _id: "$tables",
-        count: { $sum: 1 }
-      }
-    },
-    { $sort: { count: -1 } }
-  ]);
-  
-  const mostUsedTables = tableData.map(table => ({
-    tableNumber: table._id,
-    count: table.count
-  }));
-  
-  // Get additional services usage
-  const fuegoCount = await Booking.countDocuments({ prepararFuego: true });
-  const hornoCount = await Booking.countDocuments({ reservaHorno: true });
-  
-  const additionalServices = {
-    prepararFuego: fuegoCount,
-    reservaHorno: hornoCount
-  };
-  
-  // Return booking statistics
+  const totalCancelled = totalCancelledStatus + cancellationLogs;
+
   return {
     totalBookings,
     totalConfirmed,
     totalPending,
     totalCancelled,
     bookingsByMonth,
-    bookingsByType,
+    bookingsByType: { lunch: lunchBookings, dinner: dinnerBookings },
     averageAttendees,
-    mostBookedApartments,
+    mostBookedApartments: mostBookedApartments.map((apt) => ({
+      apartmentNumber: apt.apartment_number,
+      bookings: apt.bookings,
+    })),
     bookingModifications,
-    bookingCancellations,
-    mostUsedTables,
-    additionalServices
+    bookingCancellations: totalCancelled,
+    mostUsedTables: tableData.map((table) => ({
+      tableNumber: table.table_number,
+      count: table.count,
+    })),
+    additionalServices: { prepararFuego: fuegoCount, reservaHorno: hornoCount },
   };
 }

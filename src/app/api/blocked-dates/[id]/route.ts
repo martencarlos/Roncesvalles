@@ -3,9 +3,8 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
-import connectDB from "@/lib/mongodb";
-import BlockedDate from "@/models/BlockedDate";
-import ActivityLog from "@/models/ActivityLog";
+import { deleteBlockedDate, findBlockedDateById } from "@/lib/repositories/blocked-dates";
+import { createActivityLog } from "@/lib/repositories/activity-logs";
 
 export async function DELETE(
   _req: NextRequest,
@@ -22,9 +21,7 @@ export async function DELETE(
       return NextResponse.json({ error: "Sin permisos" }, { status: 403 });
     }
 
-    await connectDB();
-
-    const block = await BlockedDate.findById(params.id);
+    const block = await findBlockedDateById(params.id);
     if (!block) {
       return NextResponse.json(
         { error: "Bloqueo no encontrado" },
@@ -32,7 +29,7 @@ export async function DELETE(
       );
     }
 
-    await BlockedDate.findByIdAndDelete(params.id);
+    await deleteBlockedDate(params.id);
 
     const mealLabel =
       block.mealType === "lunch"
@@ -40,7 +37,7 @@ export async function DELETE(
         : block.mealType === "dinner"
         ? "cena"
         : "comida y cena";
-    await ActivityLog.create({
+    await createActivityLog({
       action: "delete",
       userId: session.user.id,
       details: `Admin IT ${session.user.name} eliminó bloqueo de ${mealLabel} el ${new Date(block.date).toLocaleDateString("es-ES")} (${block.reason})`,

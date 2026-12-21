@@ -1,17 +1,17 @@
 export const dynamic = 'force-dynamic';
 // src/app/api/auth/reset-password/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import connectDB from "@/lib/mongodb";
-import User from "@/models/User";
 import crypto from "crypto";
-import { PasswordReset } from "@/models/PasswordReset";
+import { findUserByEmail } from "@/lib/repositories/users";
+import {
+  purgeExpiredPasswordResets,
+  upsertPendingPasswordReset,
+} from "@/lib/repositories/password-resets";
 import { sendPasswordResetEmail } from "@/lib/email-service";
 
 // This endpoint handles the initial password reset request
 export async function POST(req: NextRequest) {
   try {
-    await connectDB();
-    
     const { email } = await req.json();
     
     // Validate email
@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
     }
     
     // Find the user by email
-    const user = await User.findOne({ email: email.toLowerCase() });
+    const user = await findUserByEmail(email);
     
     // Even if user doesn't exist, don't reveal this information
     // Simply return success to prevent email enumeration attacks
@@ -42,15 +42,11 @@ export async function POST(req: NextRequest) {
       .digest("hex");
     
     // Save the token in the database
-    await PasswordReset.findOneAndUpdate(
-      { userId: user._id, status: 'pending' },
-      {
-        userId: user._id,
-        token: hashedToken,
-        expiresAt: new Date(Date.now() + 1 * 60 * 60 * 1000), // 1 hour expiration
-        status: 'pending'
-      },
-      { upsert: true, new: true }
+    await purgeExpiredPasswordResets(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000));
+    await upsertPendingPasswordReset(
+      user._id,
+      hashedToken,
+      new Date(Date.now() + 1 * 60 * 60 * 1000) // 1 hour expiration
     );
     
     // Create reset URL with base URL from environment or request origin

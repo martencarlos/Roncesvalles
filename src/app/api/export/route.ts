@@ -3,8 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
-import connectDB from '@/lib/mongodb';
-import Booking from '@/models/Booking';
+import { listCompletedBookingsForExport } from '@/lib/repositories/bookings';
 import {
   calculateAdministrationCharge,
   getExportRange,
@@ -22,8 +21,6 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "No permission" }, { status: 403 });
     }
 
-    await connectDB();
-    
     const url = new URL(req.url);
     const year = url.searchParams.get('year');
     const scope = (url.searchParams.get("scope") || "year") as ExportScope;
@@ -61,13 +58,7 @@ export async function GET(req: NextRequest) {
       );
     }
     
-    const bookings = await Booking.find({
-      date: {
-        $gte: startDate,
-        $lte: endDate
-      },
-      status: 'completed'
-    }).sort({ apartmentNumber: 1, date: 1 });
+    const bookings = await listCompletedBookingsForExport(startDate, endDate);
     
     // Aggregate bookings by apartment
     const apartmentData: Record<number, {

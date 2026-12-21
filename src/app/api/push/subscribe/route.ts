@@ -3,8 +3,10 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/auth';
-import connectDB from '@/lib/mongodb';
-import PushSubscription from '@/models/PushSubscription';
+import {
+  deletePushSubscriptionByEndpoint,
+  upsertPushSubscription,
+} from '@/lib/repositories/push-subscriptions';
 
 export async function POST(req: NextRequest) {
   try {
@@ -25,18 +27,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid subscription object' }, { status: 400 });
     }
 
-    await connectDB();
-
     // Upsert: update keys if this endpoint already exists (handles browser key refresh)
-    await PushSubscription.findOneAndUpdate(
-      { endpoint },
-      {
-        userId: session.user.id,
-        endpoint,
-        keys: { p256dh: keys.p256dh, auth: keys.auth },
-      },
-      { upsert: true, new: true }
-    );
+    await upsertPushSubscription({
+      userId: session.user.id,
+      endpoint,
+      keys: { p256dh: keys.p256dh, auth: keys.auth },
+    });
 
     return NextResponse.json({ success: true }, { status: 201 });
   } catch (error) {
@@ -64,12 +60,7 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Missing endpoint' }, { status: 400 });
     }
 
-    await connectDB();
-
-    await PushSubscription.findOneAndDelete({
-      endpoint,
-      userId: session.user.id,
-    });
+    await deletePushSubscriptionByEndpoint(endpoint, session.user.id);
 
     return NextResponse.json({ success: true });
   } catch (error) {

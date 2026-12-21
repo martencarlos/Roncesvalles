@@ -1,8 +1,7 @@
 export const dynamic = 'force-dynamic';
 // src/app/api/users/route.ts
 import { NextResponse } from "next/server";
-import connectDB from "@/lib/mongodb";
-import User from "@/models/User";
+import { listUsersWithoutPasswords } from "@/lib/repositories/users";
 import { authenticate } from "@/lib/auth-utils";
 
 export async function GET() {
@@ -17,10 +16,8 @@ export async function GET() {
       );
     }
     
-    await connectDB();
-    
     // Get all users without password info
-    const users = await User.find().select("-hashedPassword");
+    const users = await listUsersWithoutPasswords();
     
     return NextResponse.json(users);
     

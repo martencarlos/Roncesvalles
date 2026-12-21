@@ -1,17 +1,17 @@
 export const dynamic = 'force-dynamic';
 // src/app/api/auth/new-password/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import connectDB from "@/lib/mongodb";
-import User from "@/models/User";
-import { PasswordReset } from "@/models/PasswordReset";
+import { findUserByEmail, updateUser } from "@/lib/repositories/users";
+import {
+  completePasswordReset,
+  findValidPasswordReset,
+} from "@/lib/repositories/password-resets";
 import crypto from "crypto";
 import { hash } from "bcryptjs";
 
 // This endpoint handles setting a new password using a valid reset token
 export async function POST(req: NextRequest) {
   try {
-    await connectDB();
-    
     const { token, email, password } = await req.json();
     
     // Validate inputs
@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
     }
     
     // Find user by email
-    const user = await User.findOne({ email: email.toLowerCase() });
+    const user = await findUserByEmail(email);
     
     if (!user) {
       return NextResponse.json(
@@ -47,12 +47,7 @@ export async function POST(req: NextRequest) {
       .digest("hex");
     
     // Find valid reset token
-    const resetRequest = await PasswordReset.findOne({
-      userId: user._id,
-      token: hashedToken,
-      status: 'pending',
-      expiresAt: { $gt: new Date() }
-    });
+    const resetRequest = await findValidPasswordReset(user._id, hashedToken);
     
     if (!resetRequest) {
       return NextResponse.json(
@@ -65,14 +60,10 @@ export async function POST(req: NextRequest) {
     const hashedPassword = await hash(password, 12);
     
     // Update user's password
-    await User.findByIdAndUpdate(user._id, {
-      hashedPassword: hashedPassword
-    });
+    await updateUser(user._id, { hashedPassword });
     
     // Mark the reset token as completed instead of deleting it
-    await PasswordReset.findByIdAndUpdate(resetRequest._id, {
-      status: 'completed'
-    });
+    await completePasswordReset(resetRequest._id);
     
     return NextResponse.json(
       { success: true, message: "Password updated successfully" },

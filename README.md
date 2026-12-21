@@ -1,36 +1,39 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Sociedad Roncesvalles — reserva de espacios comunitarios
 
-## Getting Started
+Aplicación Next.js 16 para reservar mesas, horno y servicios de conserjería. La interfaz está en español y usa NextAuth v4, Tailwind v4 y shadcn/ui.
 
-First, run the development server:
+## Desarrollo
+
+Requisitos: Node.js 24 y pnpm. Configura en `.env.local` (nunca lo subas al repositorio):
+
+- `DATABASE_URL`: URL de PostgreSQL de Neon (usa el endpoint *pooled* para la app).
+- `NEXTAUTH_SECRET` y `NEXTAUTH_URL`.
+- Opcionales: `EMAIL_USER`/`EMAIL_PASSWORD` y las claves VAPID para notificaciones push.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+pnpm install
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Abre [http://localhost:3000](http://localhost:3000). Comprobaciones: `pnpm lint`, `pnpm exec tsc --noEmit` y `pnpm build`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Base de datos: Neon PostgreSQL
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+El acceso a datos está en `src/lib/repositories/`, el pool en `src/lib/postgres.ts` y el esquema relacional en `db/schema.sql`. Las rutas de API y la autenticación usan estos repositorios; no hay conexión MongoDB/Mongoose en tiempo de ejecución.
 
-## Learn More
+```bash
+# Crea o actualiza las tablas (idempotente) en la rama apuntada por DATABASE_URL
+pnpm db:schema
 
-To learn more about Next.js, take a look at the following resources:
+# Copia una base MongoDB a una rama de Neon vacía
+MONGODB_URI="..." MONGODB_DB=production DATABASE_URL="..." pnpm db:import
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+# Comprueba fila por fila que todos los campos coinciden
+MONGODB_URI="..." MONGODB_DB=production DATABASE_URL="..." pnpm db:verify
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+`pnpm db:import --replace` vacía las tablas de destino antes de importar; úsalo solo en una rama desechable. La importación es transaccional. Los documentos históricos de reservas contienen campos que ya no usa la aplicación (`__v`, `finalAttendees`, `notes`, `reservaBrasa`), además del estado histórico `confirmed`; se conservan en `bookings.legacy_data` y en la columna `status` respectivamente. El índice TTL de `password_resets` se sustituye por una limpieza de tokens caducados hace más de 30 días al solicitar un restablecimiento.
 
-## Deploy on Vercel
+## Despliegue
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+La app se despliega en Vercel. La rama de preproducción es `staging`; su entorno de Vercel usa una `DATABASE_URL` propia (endpoint *pooled*) que apunta a la rama `preproduction` del proyecto Neon `roncesvalles` en `aws-eu-central-1` (Fráncfort, la región europea más rápida medida desde Madrid). `vercel.json` fija las funciones en `mad1` (Madrid). No configures la base de datos de producción de Neon en el entorno Preview.

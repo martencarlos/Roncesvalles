@@ -3,10 +3,17 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
-import connectDB from "@/lib/mongodb";
-import Booking, { type IBooking, type MealType } from "@/models/Booking";
-import ActivityLog from "@/models/ActivityLog";
-import User from "@/models/User";
+import type { MealType } from "@/models/Booking";
+import {
+  deleteBooking,
+  findBookingById,
+  findBookingsBySlot,
+  updateBooking,
+  type BookingUpdate,
+} from "@/lib/repositories/bookings";
+import { createActivityLog } from "@/lib/repositories/activity-logs";
+import { findUserById } from "@/lib/repositories/users";
+import { isUniqueViolation } from "@/lib/postgres";
 import { sendPushToConserje } from "@/lib/push-service";
 import { isOffSeason } from "@/lib/export-utils";
 
@@ -35,8 +42,7 @@ export async function GET(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const currentUser = session.user;
 
-    await connectDB();
-    const booking = await Booking.findById(params.id);
+    const booking = await findBookingById(params.id);
     if (!booking)
       return NextResponse.json({ error: "Booking not found" }, { status: 404 });
 
@@ -49,7 +55,7 @@ export async function GET(
 
     // Hide internalNotes for regular users
     if (currentUser.role === "user") {
-      const bookingObj = booking.toObject();
+      const bookingObj = { ...booking };
       delete bookingObj.internalNotes;
       return NextResponse.json(bookingObj);
     }
@@ -79,11 +85,10 @@ export async function PUT(
     if (currentUser.role === "admin")
       return NextResponse.json({ error: "No permission" }, { status: 403 });
 
-    await connectDB();
     const body = await req.json();
     const bookingId = params.id;
 
-    const originalBooking = await Booking.findById(bookingId);
+    const originalBooking = await findBookingById(bookingId);
     if (!originalBooking)
       return NextResponse.json({ error: "Booking not found" }, { status: 404 });
 
@@ -114,18 +119,14 @@ export async function PUT(
           : null;
       }
 
-      const updatedBooking = await Booking.findByIdAndUpdate(
-        bookingId,
-        conserjeUpdateData,
-        { new: true }
-      );
+      const updatedBooking = await updateBooking(bookingId, conserjeUpdateData);
 
-      const user = await User.findById(currentUser.id).select("name");
+      const user = await findUserById(currentUser.id);
       const updatedFields: string[] = [];
       if (body.internalNotes !== undefined) updatedFields.push("nota interna");
       if (body.cleaningHours !== undefined) updatedFields.push("horas de limpieza");
 
-      await ActivityLog.create({
+      await createActivityLog({
         action: "update",
         apartmentNumber: originalBooking.apartmentNumber,
         userId: currentUser.id,
@@ -176,13 +177,9 @@ export async function PUT(
         );
       }
 
-      const updatedBooking = await Booking.findByIdAndUpdate(
-        bookingId,
-        { numberOfPeople: updatedPeople },
-        { new: true, runValidators: true }
-      );
-      const user = await User.findById(currentUser.id).select("name");
-      await ActivityLog.create({
+      const updatedBooking = await updateBooking(bookingId, { numberOfPeople: updatedPeople });
+      const user = await findUserById(currentUser.id);
+      await createActivityLog({
         action: "update",
         apartmentNumber: originalBooking.apartmentNumber,
         userId: currentUser.id,
@@ -301,11 +298,12 @@ export async function PUT(
       endOfDay.setHours(23, 59, 59, 999);
 
       // Find OTHER bookings for this slot
-      const existingBookings = await Booking.find({
-        _id: { $ne: bookingId },
-        date: { $gte: startOfDay, $lte: endOfDay },
-        mealType: checkMealType,
-      });
+      const existingBookings = await findBookingsBySlot(
+        startOfDay,
+        endOfDay,
+        checkMealType,
+        bookingId
+      );
 
       // 1. Table Conflict
       const bookedTables = existingBookings.flatMap(
@@ -356,7 +354,7 @@ export async function PUT(
       );
     }
 
-    const updateData: Partial<IBooking> & { date: Date; mealType: MealType } = {
+    const updateData: BookingUpdate & { date: Date; mealType: MealType } = {
       apartmentNumber: body.apartmentNumber ?? originalBooking.apartmentNumber,
       date: effectiveDate,
       mealType: checkMealType,
@@ -379,14 +377,10 @@ export async function PUT(
       updateData.internalNotes = body.internalNotes;
     }
 
-    const updatedBooking = await Booking.findByIdAndUpdate(
-      bookingId,
-      updateData,
-      { new: true, runValidators: true }
-    );
+    const updatedBooking = await updateBooking(bookingId, updateData);
 
     // Logging
-    const user = await User.findById(currentUser.id).select("name");
+    const user = await findUserById(currentUser.id);
     const changeParts: string[] = [];
 
     if (dateHasChanged) {
@@ -414,7 +408,7 @@ export async function PUT(
       currentUser.role !== "user"
         ? ` (${currentUser.role === "it_admin" ? "Admin IT" : ""})`
         : "";
-    await ActivityLog.create({
+    await createActivityLog({
       action: "update",
       apartmentNumber: updateData.apartmentNumber,
       userId: currentUser.id,
@@ -494,6 +488,11 @@ export async function PUT(
         { error: "Validation", details: error.message },
         { status: 400 }
       );
+    if (isUniqueViolation(error))
+      return NextResponse.json(
+        { error: "Booking conflict", message: "Las mesas o el horno ya están reservados para este turno." },
+        { status: 409 }
+      );
     return NextResponse.json({ error: "Failed update" }, { status: 500 });
   }
 }
@@ -512,9 +511,8 @@ export async function DELETE(
     if (currentUser.role === "admin" || currentUser.role === "conserje")
       return NextResponse.json({ error: "No permission" }, { status: 403 });
 
-    await connectDB();
     const bookingId = params.id;
-    const booking = await Booking.findById(bookingId);
+    const booking = await findBookingById(bookingId);
 
     if (!booking)
       return NextResponse.json({ error: "Booking not found" }, { status: 404 });
@@ -533,7 +531,7 @@ export async function DELETE(
       );
     }
 
-    const user = await User.findById(currentUser.id).select("name");
+    const user = await findUserById(currentUser.id);
     const userRole =
       currentUser.role !== "user"
         ? ` (${currentUser.role === "it_admin" ? "Admin IT" : ""})`
@@ -545,7 +543,7 @@ export async function DELETE(
       additionalDetails += additionalDetails ? " y" : " con";
     additionalDetails += " reserva de horno";
 
-    await Booking.findByIdAndDelete(bookingId);
+    await deleteBooking(bookingId);
 
     if (!booking.noCleaningService) {
       const fechaStr = new Date(booking.date).toLocaleDateString("es-ES", {
@@ -562,7 +560,7 @@ export async function DELETE(
       }).catch(console.error);
     }
 
-    await ActivityLog.create({
+    await createActivityLog({
       action: "delete",
       apartmentNumber: booking.apartmentNumber,
       userId: currentUser.id,

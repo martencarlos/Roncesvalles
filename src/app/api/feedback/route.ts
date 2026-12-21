@@ -1,10 +1,14 @@
 export const dynamic = 'force-dynamic';
 // src/app/api/feedback/route.ts
 import { NextRequest, NextResponse } from 'next/server';
-import type { QueryFilter } from 'mongoose';
-import connectDB from '@/lib/mongodb';
-import Feedback, { type IFeedback } from '@/models/Feedback';
-import ActivityLog from '@/models/ActivityLog';
+import type { IFeedback } from '@/models/Feedback';
+import {
+  countFeedbacks,
+  createFeedback,
+  listFeedbacks,
+  type FeedbackFilters,
+} from '@/lib/repositories/feedbacks';
+import { createActivityLog } from '@/lib/repositories/activity-logs';
 import { authenticate } from '@/lib/auth-utils';
 import { sendEmail } from '@/lib/email-service';
 import { getServerSession } from "next-auth/next";
@@ -25,8 +29,6 @@ export async function POST(req: NextRequest) {
     
     const currentUser = session.user;
     
-    await connectDB();
-    
     const body = await req.json();
     const { name, email, type, content } = body;
     
@@ -39,7 +41,7 @@ export async function POST(req: NextRequest) {
     }
     
     // Create feedback
-    const feedback = await Feedback.create({
+    const feedback = await createFeedback({
       name,
       email,
       type,
@@ -50,7 +52,7 @@ export async function POST(req: NextRequest) {
     });
     
     // Log activity
-    await ActivityLog.create({
+    await createActivityLog({
       action: 'create',
       userId: currentUser.id,
       apartmentNumber: currentUser.apartmentNumber,
@@ -90,8 +92,6 @@ export async function GET(req: NextRequest) {
       );
     }
     
-    await connectDB();
-    
     // Get pagination parameters from query
     const url = new URL(req.url);
     const page = parseInt(url.searchParams.get('page') || '1');
@@ -107,25 +107,22 @@ export async function GET(req: NextRequest) {
     const skip = (validPage - 1) * validLimit;
     
     // Build query based on filters
-    const query: QueryFilter<IFeedback> = {};
+    const filters: FeedbackFilters = {};
     
     if (status !== 'all') {
-      query.status = status as IFeedback["status"];
+      filters.status = status as IFeedback["status"];
     }
     
     if (type !== 'all') {
-      query.type = type as IFeedback["type"];
+      filters.type = type as IFeedback["type"];
     }
     
     // Get total count for pagination based on filters
-    const totalCount = await Feedback.countDocuments(query);
+    const totalCount = await countFeedbacks(filters);
     const totalPages = Math.ceil(totalCount / validLimit);
     
     // Fetch paginated feedback
-    const feedback = await Feedback.find(query)
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(validLimit);
+    const feedback = await listFeedbacks({ ...filters, limit: validLimit, offset: skip });
     
     return NextResponse.json({
       feedback,

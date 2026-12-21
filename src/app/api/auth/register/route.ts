@@ -2,15 +2,17 @@ export const dynamic = 'force-dynamic';
 // src/app/api/auth/register/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { hash } from "bcryptjs";
-import connectDB from "@/lib/mongodb";
-import User from "@/models/User";
-import ActivityLog from "@/models/ActivityLog";
+import {
+  createUser,
+  findUserByApartmentNumber,
+  findUserByEmail,
+} from "@/lib/repositories/users";
+import { createActivityLog } from "@/lib/repositories/activity-logs";
 import { authenticate } from "@/lib/auth-utils";
+import { isUniqueViolation } from "@/lib/postgres";
 
 export async function POST(req: NextRequest) {
   try {
-    await connectDB();
-    
     const body = await req.json();
     const { name, email, password, apartmentNumber, role = 'user' } = body;
     
@@ -42,10 +44,7 @@ export async function POST(req: NextRequest) {
       }
       
       // Check if apartment is already registered
-      const existingUserWithApartment = await User.findOne({ 
-        apartmentNumber, 
-        role: 'user' 
-      });
+      const existingUserWithApartment = await findUserByApartmentNumber(Number(apartmentNumber));
       
       if (existingUserWithApartment) {
         return NextResponse.json(
@@ -56,7 +55,7 @@ export async function POST(req: NextRequest) {
     }
     
     // Check if email already exists
-    const existingUser = await User.findOne({ email: email.toLowerCase() });
+    const existingUser = await findUserByEmail(email);
     
     if (existingUser) {
       return NextResponse.json(
@@ -77,11 +76,11 @@ export async function POST(req: NextRequest) {
       ...(role === 'user' ? { apartmentNumber } : {})
     };
     
-    const user = await User.create(userData);
+    const user = await createUser(userData);
     
     // Log activity if it's an admin creating a user, otherwise it's self-registration
     if (currentUser && currentUser.role === 'it_admin') {
-      await ActivityLog.create({
+      await createActivityLog({
         action: 'user_create',
         userId: currentUser.id,
         targetUserId: user._id,
@@ -90,7 +89,7 @@ export async function POST(req: NextRequest) {
       });
     } else {
       // Self-registration
-      await ActivityLog.create({
+      await createActivityLog({
         action: 'user_create',
         userId: user._id, // The user created themselves
         targetUserId: user._id,
@@ -116,17 +115,14 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error("Registration error:", error);
     
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      (error as { code?: number }).code === 11000
-    ) {
-      // MongoDB duplicate key error
+    if (isUniqueViolation(error)) {
       return NextResponse.json(
         { error: "Correo electrónico o apartamento ya registrado" },
         { status: 409 }
       );
+    }
+    if (error instanceof Error && error.name === "ValidationError") {
+      return NextResponse.json({ error: error.message }, { status: 400 });
     }
     
     return NextResponse.json(

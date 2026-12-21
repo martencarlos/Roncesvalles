@@ -1,10 +1,14 @@
 export const dynamic = 'force-dynamic';
 // src/app/api/feedback/[id]/route.ts
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/mongodb';
-import Feedback from '@/models/Feedback';
-import ActivityLog from '@/models/ActivityLog';
+import {
+  deleteFeedback,
+  findFeedbackById,
+  updateFeedbackStatus,
+} from '@/lib/repositories/feedbacks';
+import { createActivityLog } from '@/lib/repositories/activity-logs';
 import { authenticate } from '@/lib/auth-utils';
+import { ValidationError } from '@/lib/postgres';
 
 export async function PUT(
   req: NextRequest,
@@ -22,13 +26,11 @@ export async function PUT(
       );
     }
     
-    await connectDB();
-    
     const feedbackId = params.id;
     const body = await req.json();
     
     // Check if feedback exists
-    const feedback = await Feedback.findById(feedbackId);
+    const feedback = await findFeedbackById(feedbackId);
     
     if (!feedback) {
       return NextResponse.json(
@@ -38,14 +40,10 @@ export async function PUT(
     }
     
     // Update feedback status
-    const updatedFeedback = await Feedback.findByIdAndUpdate(
-      feedbackId,
-      { status: body.status },
-      { new: true }
-    );
+    const updatedFeedback = await updateFeedbackStatus(feedbackId, body.status);
     
     // Log activity
-    await ActivityLog.create({
+    await createActivityLog({
       action: 'update',
       userId: currentUser.id,
       details: `Admin ha actualizado el estado del feedback #${feedbackId} a '${body.status}'`,
@@ -55,6 +53,9 @@ export async function PUT(
     
   } catch (error) {
     console.error(`PUT /api/feedback/${params.id} error:`, error);
+    if (error instanceof ValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     return NextResponse.json(
       { error: 'Failed to update feedback status' },
       { status: 500 }
@@ -78,12 +79,10 @@ export async function DELETE(
       );
     }
     
-    await connectDB();
-    
     const feedbackId = params.id;
     
     // Check if feedback exists
-    const feedback = await Feedback.findById(feedbackId);
+    const feedback = await findFeedbackById(feedbackId);
     
     if (!feedback) {
       return NextResponse.json(
@@ -93,10 +92,10 @@ export async function DELETE(
     }
     
     // Delete feedback
-    await Feedback.findByIdAndDelete(feedbackId);
+    await deleteFeedback(feedbackId);
     
     // Log activity
-    await ActivityLog.create({
+    await createActivityLog({
       action: 'delete',
       userId: currentUser.id,
       details: `Admin ha eliminado el feedback #${feedbackId}`,

@@ -1,9 +1,11 @@
 // src/lib/push-service.ts
 import webpush from 'web-push';
-import connectDB from '@/lib/mongodb';
-import PushSubscription from '@/models/PushSubscription';
-import User from '@/models/User';
-import NotificationLog from '@/models/NotificationLog';
+import { createNotificationLog } from '@/lib/repositories/notification-logs';
+import {
+  deletePushSubscriptionById,
+  findPushSubscriptionsByUserIds,
+} from '@/lib/repositories/push-subscriptions';
+import { findUsersByRole } from '@/lib/repositories/users';
 
 export interface PushPayload {
   title: string;
@@ -33,28 +35,24 @@ export async function sendPushToConserje(payload: PushPayload): Promise<void> {
       process.env.VAPID_PRIVATE_KEY
     );
 
-    await connectDB();
-
     // Persist notification to history (always, regardless of subscription state)
-    await NotificationLog.create({
+    await createNotificationLog({
       title: payload.title,
       body: payload.body,
       tag: payload.tag,
     });
 
     // Find all conserje users
-    const conserjes = await User.find({ role: 'conserje' }).select('_id');
+    const conserjes = await findUsersByRole('conserje');
     if (conserjes.length === 0) {
       console.warn('[push-service] No conserje users found in DB');
       return;
     }
 
-    const conserjeIds = conserjes.map((c) => c._id.toString());
+    const conserjeIds = conserjes.map((c) => c._id);
 
     // Find all push subscriptions for all conserje users (supports multiple users + multi-device)
-    const subscriptions = await PushSubscription.find({
-      userId: { $in: conserjeIds },
-    });
+    const subscriptions = await findPushSubscriptionsByUserIds(conserjeIds);
 
     if (subscriptions.length === 0) {
       console.log('[push-service] No active push subscriptions for conserje users');
@@ -84,7 +82,7 @@ export async function sendPushToConserje(payload: PushPayload): Promise<void> {
           // 410 Gone or 404 Not Found = subscription expired/unsubscribed
           if (statusCode === 410 || statusCode === 404) {
             console.log(`[push-service] Removing stale subscription: ${sub.endpoint}`);
-            await PushSubscription.findByIdAndDelete(sub._id);
+            await deletePushSubscriptionById(sub._id);
           } else {
             throw err;
           }

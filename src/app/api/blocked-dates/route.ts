@@ -1,12 +1,14 @@
 export const dynamic = "force-dynamic";
 // src/app/api/blocked-dates/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import type { QueryFilter } from "mongoose";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
-import connectDB from "@/lib/mongodb";
-import BlockedDate, { type IBlockedDate } from "@/models/BlockedDate";
-import ActivityLog from "@/models/ActivityLog";
+import {
+  createBlockedDate,
+  findConflictingBlockedDate,
+  listBlockedDates,
+} from "@/lib/repositories/blocked-dates";
+import { createActivityLog } from "@/lib/repositories/activity-logs";
 import { sendPushToConserje } from "@/lib/push-service";
 
 export async function GET(req: NextRequest) {
@@ -16,12 +18,9 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });
     }
 
-    await connectDB();
-
     const url = new URL(req.url);
     const dateParam = url.searchParams.get("date");
-
-    const query: QueryFilter<IBlockedDate> = {};
+    let range: { start: Date; end: Date } | undefined;
 
     if (dateParam) {
       const targetDate = new Date(dateParam);
@@ -29,10 +28,10 @@ export async function GET(req: NextRequest) {
       startOfDay.setHours(0, 0, 0, 0);
       const endOfDay = new Date(targetDate);
       endOfDay.setHours(23, 59, 59, 999);
-      query.date = { $gte: startOfDay, $lte: endOfDay };
+      range = { start: startOfDay, end: endOfDay };
     }
 
-    const blocks = await BlockedDate.find(query).sort({ date: 1 });
+    const blocks = await listBlockedDates(range);
     return NextResponse.json(blocks);
   } catch (error) {
     console.error("GET /api/blocked-dates error:", error);
@@ -54,7 +53,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Sin permisos" }, { status: 403 });
     }
 
-    await connectDB();
     const body = await req.json();
     const { date, mealType, reason, prepararFuego } = body;
 
@@ -72,18 +70,7 @@ export async function POST(req: NextRequest) {
     endOfDay.setHours(23, 59, 59, 999);
 
     // Conflict check: overlapping blocks for the same date+mealType
-    const conflictQuery: QueryFilter<IBlockedDate> = {
-      date: { $gte: startOfDay, $lte: endOfDay },
-      $or: [
-        { mealType: "both" },
-        { mealType: mealType },
-        ...(mealType === "both"
-          ? [{ mealType: "lunch" }, { mealType: "dinner" }]
-          : []),
-      ],
-    };
-
-    const existingBlock = await BlockedDate.findOne(conflictQuery);
+    const existingBlock = await findConflictingBlockedDate(startOfDay, endOfDay, mealType);
 
     if (existingBlock) {
       const existingMealLabel =
@@ -101,7 +88,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const newBlock = await BlockedDate.create({
+    const newBlock = await createBlockedDate({
       date: startOfDay,
       mealType,
       reason,
@@ -117,7 +104,7 @@ export async function POST(req: NextRequest) {
         ? "cena"
         : "comida y cena";
     const fuegoDetail = prepararFuego ? " con preparación de fuego" : "";
-    await ActivityLog.create({
+    await createActivityLog({
       action: "create",
       userId: session.user.id,
       details: `Admin IT ${session.user.name} creó bloqueo de ${mealLabel} el ${blockDate.toLocaleDateString("es-ES")} por: ${reason}${fuegoDetail}`,

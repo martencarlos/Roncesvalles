@@ -1,9 +1,12 @@
 export const dynamic = 'force-dynamic';
 // src/app/api/activity/route.ts
 import { NextRequest, NextResponse } from 'next/server';
-import type { QueryFilter } from 'mongoose';
-import connectDB from '@/lib/mongodb';
-import ActivityLog, { type IActivityLog } from '@/models/ActivityLog';
+import type { ActivityAction } from '@/models/ActivityLog';
+import {
+  countActivityLogs,
+  listActivityLogs,
+  type ActivityLogFilters,
+} from '@/lib/repositories/activity-logs';
 import { authenticate } from '@/lib/auth-utils';
 
 export async function GET(req: NextRequest) {
@@ -17,8 +20,6 @@ export async function GET(req: NextRequest) {
         { status: 401 }
       );
     }
-    
-    await connectDB();
     
     // Get pagination and filter parameters from query
     const url = new URL(req.url);
@@ -36,46 +37,43 @@ export async function GET(req: NextRequest) {
     const skip = (validPage - 1) * validLimit;
     
     // Build query based on filters
-    const query: QueryFilter<IActivityLog> = {};
+    const filters: ActivityLogFilters = {};
     
     // If it's a regular user, only show their own apartment's logs
     if (currentUser.role === 'user') {
-      query.apartmentNumber = currentUser.apartmentNumber;
+      filters.apartmentNumber = currentUser.apartmentNumber;
     } 
     // For admins , allow filtering by apartment
     else if (apartmentFilter && !isNaN(parseInt(apartmentFilter))) {
-      query.apartmentNumber = parseInt(apartmentFilter);
+      filters.apartmentNumber = parseInt(apartmentFilter);
     }
     
     // Filter by action type if specified
     if (actionType) {
       if (actionType === 'booking') {
         // Show only booking-related actions
-        query.action = { $in: ['create', 'update', 'delete', 'confirm'] };
+        filters.actions = ['create', 'update', 'delete', 'confirm'];
       } else if (actionType === 'user') {
         // Show only user-related actions
-        query.action = { $in: ['user_create', 'user_update', 'user_delete'] };
+        filters.actions = ['user_create', 'user_update', 'user_delete'];
       } else if (['create', 'update', 'delete', 'confirm', 'user_create', 'user_update', 'user_delete'].includes(actionType)) {
         // Show a specific action type
-        query.action = actionType as IActivityLog["action"];
+        filters.actions = [actionType as ActivityAction];
       }
     }
     
     // If userOnly flag is true and current user is not a normal user,
     // only show activities performed by the current user
     if (userOnly && currentUser.role !== 'user') {
-      query.userId = currentUser.id;
+      filters.userId = currentUser.id;
     }
     
     // Get total count for pagination based on filters
-    const totalCount = await ActivityLog.countDocuments(query);
+    const totalCount = await countActivityLogs(filters);
     const totalPages = Math.ceil(totalCount / validLimit);
     
     // Fetch paginated activity logs with filters - REMOVED THE POPULATE CALLS
-    const activityLogs = await ActivityLog.find(query)
-      .sort({ timestamp: -1 })
-      .skip(skip)
-      .limit(validLimit);
+    const activityLogs = await listActivityLogs({ ...filters, limit: validLimit, offset: skip });
     
     return NextResponse.json({
       logs: activityLogs,

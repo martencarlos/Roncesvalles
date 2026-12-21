@@ -2,9 +2,8 @@
 import { AuthOptions, type RequestInternal } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { compare } from "bcryptjs";
-import connectDB from "./mongodb";
-import User from "@/models/User";
-import LoginEvent from "@/models/LoginEvent"; // Import the LoginEvent model
+import { createLoginEvent } from "@/lib/repositories/login-events";
+import { findUserByEmail } from "@/lib/repositories/users";
 import { UAParser } from 'ua-parser-js'
 
 // Helper function to determine device type
@@ -47,8 +46,7 @@ async function trackLoginEvent(
     const os = parser.getOS();
     const osInfo = os.name ? `${os.name} ${os.version || ''}`.trim() : 'Unknown OS';
     
-    // Create login event
-    const loginEvent = new LoginEvent({
+    await createLoginEvent({
       userId,
       timestamp: new Date(),
       ipAddress,
@@ -59,8 +57,6 @@ async function trackLoginEvent(
       success,
       failureReason,
     });
-    
-    await loginEvent.save();
   } catch (error) {
     console.error('Error tracking login event:', error);
     // Don't throw - we don't want to interrupt the login process if tracking fails
@@ -81,9 +77,7 @@ export const authOptions: AuthOptions = {
           throw new Error("Invalid credentials");
         }
 
-        await connectDB();
-
-        const user = await User.findOne({ email: credentials.email.toLowerCase() });
+        const user = await findUserByEmail(credentials.email);
 
         if (!user || !user.hashedPassword) {
           await trackLoginEvent('unknown', false, req, 'User not found');

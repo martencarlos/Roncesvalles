@@ -1,14 +1,20 @@
 export const dynamic = 'force-dynamic';
 // src/app/api/bookings/route.ts
 import { NextRequest, NextResponse } from 'next/server';
-import type { QueryFilter } from 'mongoose';
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
-import connectDB from '@/lib/mongodb';
-import Booking, { type IBooking } from '@/models/Booking';
-import BlockedDate from '@/models/BlockedDate';
-import ActivityLog from '@/models/ActivityLog';
-import User from '@/models/User';
+import type { MealType } from '@/models/Booking';
+import {
+  completePastPendingBookings,
+  createBooking,
+  findBookingsBySlot,
+  listBookings,
+  type BookingFilters,
+} from '@/lib/repositories/bookings';
+import { findBlockingDate } from '@/lib/repositories/blocked-dates';
+import { createActivityLog } from '@/lib/repositories/activity-logs';
+import { findUserById } from '@/lib/repositories/users';
+import { isUniqueViolation } from '@/lib/postgres';
 import { sendPushToConserje } from '@/lib/push-service';
 import { isOffSeason } from '@/lib/export-utils';
 
@@ -27,8 +33,6 @@ export async function GET(req: NextRequest) {
     
     const currentUser = session.user;
     
-    await connectDB();
-    
     const url = new URL(req.url);
     const dateParam = url.searchParams.get('date');
     const mealTypeParam = url.searchParams.get('mealType');
@@ -36,7 +40,7 @@ export async function GET(req: NextRequest) {
     const availabilityCheck = url.searchParams.get('availabilityCheck');
     const forCalendar = url.searchParams.get('forCalendar');
     
-    const query: QueryFilter<IBooking> = {};
+    const filters: BookingFilters = {};
     
     // Robust Date Range Query
     if (dateParam) {
@@ -48,14 +52,12 @@ export async function GET(req: NextRequest) {
       const endOfDay = new Date(targetDate);
       endOfDay.setHours(23, 59, 59, 999);
       
-      query.date = {
-        $gte: startOfDay,
-        $lte: endOfDay
-      };
+      filters.dateStart = startOfDay;
+      filters.dateEnd = endOfDay;
     }
     
     if (mealTypeParam && (mealTypeParam === 'lunch' || mealTypeParam === 'dinner')) {
-      query.mealType = mealTypeParam;
+      filters.mealType = mealTypeParam;
     }
     
     // Permissions & Filters
@@ -66,26 +68,23 @@ export async function GET(req: NextRequest) {
     } else {
       // Default: filter by user unless param provided (for admins)
       if (currentUser.role === 'user') {
-        query.apartmentNumber = currentUser.apartmentNumber;
+        filters.apartmentNumber = currentUser.apartmentNumber;
       } else if (apartmentParam && !isNaN(parseInt(apartmentParam))) {
-        query.apartmentNumber = parseInt(apartmentParam);
+        filters.apartmentNumber = parseInt(apartmentParam);
       }
     }
     
     // Auto-complete past pending bookings before returning results
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
-    await Booking.updateMany(
-      { status: "pending", date: { $lt: startOfToday } },
-      { $set: { status: "completed" } }
-    );
+    await completePastPendingBookings(startOfToday);
 
-    const bookings = await Booking.find(query).sort({ date: 1, mealType: 1, apartmentNumber: 1 });
+    const bookings = await listBookings(filters);
     
     // SECURITY FILTER: Hide internalNotes for regular users
     if (currentUser.role === 'user') {
       const sanitizedBookings = bookings.map((b) => {
-        const bookingObj = b.toObject();
+        const bookingObj = { ...b };
         delete bookingObj.internalNotes; // Remove internal notes
         return bookingObj;
       });
@@ -116,7 +115,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "No permission" }, { status: 403 });
     }
     
-    await connectDB();
     const body = await req.json();
     
     if (currentUser.role === 'user' && body.apartmentNumber !== currentUser.apartmentNumber) {
@@ -159,10 +157,7 @@ export async function POST(req: NextRequest) {
     endOfDay.setHours(23, 59, 59, 999);
 
     // --- BLOCKED DATE CHECK ---
-    const dateBlock = await BlockedDate.findOne({
-      date: { $gte: startOfDay, $lte: endOfDay },
-      $or: [{ mealType: body.mealType }, { mealType: "both" }],
-    });
+    const dateBlock = await findBlockingDate(startOfDay, endOfDay, body.mealType);
     if (dateBlock) {
       return NextResponse.json(
         {
@@ -175,13 +170,11 @@ export async function POST(req: NextRequest) {
     // --- END BLOCKED DATE CHECK ---
 
     // Fetch Existing Bookings for conflict check
-    const existingBookings = await Booking.find({
-      date: {
-        $gte: startOfDay,
-        $lte: endOfDay
-      },
-      mealType: body.mealType
-    });
+    const existingBookings = await findBookingsBySlot(
+      startOfDay,
+      endOfDay,
+      body.mealType as MealType
+    );
     
     // 1. Table Conflict Check
     const bookedTables = existingBookings.flatMap((booking) => booking.tables);
@@ -241,7 +234,7 @@ export async function POST(req: NextRequest) {
     const bookingData = {
       apartmentNumber: body.apartmentNumber,
       date: bookingDate,
-      mealType: body.mealType,
+      mealType: body.mealType as MealType,
       numberOfPeople,
       tables: requestedTables,
       prepararFuego: prepararFuego,
@@ -252,10 +245,10 @@ export async function POST(req: NextRequest) {
       // Internal notes are not set during user creation
     };
     
-    const newBooking = await Booking.create(bookingData);
+    const newBooking = await createBooking(bookingData);
     
     // Activity Logging
-    const user = await User.findById(currentUser.id).select('name');
+    const user = await findUserById(currentUser.id);
     let additionalDetails = '';
     if (prepararFuego) additionalDetails += ' con preparación de fuego';
     if (reservaHorno) additionalDetails += ' y reserva de horno';
@@ -269,7 +262,7 @@ export async function POST(req: NextRequest) {
     }
     
     const userRole = currentUser.role !== 'user' ? ` (${currentUser.role === 'it_admin' ? 'Admin IT' : ''})` : '';
-    await ActivityLog.create({
+    await createActivityLog({
       action: 'create',
       apartmentNumber: body.apartmentNumber,
       userId: currentUser.id,
@@ -298,6 +291,12 @@ export async function POST(req: NextRequest) {
     console.error('POST error:', error);
     if (error instanceof Error && error.name === 'ValidationError') {
       return NextResponse.json({ error: 'Validación', details: error.message }, { status: 400 });
+    }
+    if (isUniqueViolation(error)) {
+      return NextResponse.json(
+        { error: 'Conflicto de reserva', message: 'Las mesas o el horno ya están reservados para este turno.' },
+        { status: 409 }
+      );
     }
     return NextResponse.json({ error: 'Error al crear la reserva' }, { status: 500 });
   }

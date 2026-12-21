@@ -1,11 +1,17 @@
 export const dynamic = 'force-dynamic';
 // src/app/api/users/[id]/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import connectDB from "@/lib/mongodb";
-import User from "@/models/User";
-import ActivityLog from "@/models/ActivityLog"; // Import ActivityLog
+import {
+  deleteUser,
+  findUserById,
+  toPublicUser,
+  updateUser,
+  type UserUpdate,
+} from "@/lib/repositories/users";
+import { createActivityLog } from "@/lib/repositories/activity-logs";
 import { authenticate } from "@/lib/auth-utils";
 import { hash } from "bcryptjs";
+import { ValidationError } from "@/lib/postgres";
 
 export async function GET(
   _req: NextRequest,
@@ -23,8 +29,6 @@ export async function GET(
       );
     }
     
-    await connectDB();
-    
     // Only allow users to access their own data unless they're admins
     if (
       params.id !== currentUser.id && 
@@ -36,16 +40,16 @@ export async function GET(
       );
     }
     
-    const user = await User.findById(params.id).select("-hashedPassword");
-    
-    if (!user) {
+    const userRecord = await findUserById(params.id);
+
+    if (!userRecord) {
       return NextResponse.json(
         { error: "User not found" },
         { status: 404 }
       );
     }
     
-    return NextResponse.json(user);
+    return NextResponse.json(toPublicUser(userRecord));
     
   } catch (error) {
     console.error(`GET /api/users/${params.id} error:`, error);
@@ -72,8 +76,6 @@ export async function PUT(
       );
     }
     
-    await connectDB();
-    
     // Only allow users to update their own data unless they're IT admins
     if (
       params.id !== currentUser.id && 
@@ -86,7 +88,7 @@ export async function PUT(
     }
     
     // Get original user data for logging changes
-    const originalUser = await User.findById(params.id);
+    const originalUser = await findUserById(params.id);
     
     if (!originalUser) {
       return NextResponse.json(
@@ -132,11 +134,14 @@ export async function PUT(
       changes.push(`correo: "${originalUser.email}" ➔ "${body.email}"`);
     }
     
-    const updatedUser = await User.findByIdAndUpdate(
-      params.id,
-      body,
-      { new: true, runValidators: true }
-    ).select("-hashedPassword");
+    const update: UserUpdate = {};
+    if (body.name !== undefined) update.name = body.name;
+    if (body.role !== undefined) update.role = body.role;
+    if (body.apartmentNumber !== undefined) update.apartmentNumber = body.apartmentNumber;
+    if (body.hashedPassword !== undefined) update.hashedPassword = body.hashedPassword;
+    if (body.email !== undefined) update.email = body.email;
+
+    const updatedUser = await updateUser(params.id, update);
     
     if (!updatedUser) {
       return NextResponse.json(
@@ -157,7 +162,7 @@ export async function PUT(
         logDetails = `Admin ${currentUser.name} actualizó la información de ${originalUser.name} (${changes.join(', ')})`;
       }
       
-      await ActivityLog.create({
+      await createActivityLog({
         action: 'user_update',
         userId: currentUser.id,
         targetUserId: params.id,
@@ -170,6 +175,9 @@ export async function PUT(
     
   } catch (error) {
     console.error(`PUT /api/users/${params.id} error:`, error);
+    if (error instanceof ValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     return NextResponse.json(
       { error: "Failed to update user" },
       { status: 500 }
@@ -194,10 +202,8 @@ export async function DELETE(
       );
     }
     
-    await connectDB();
-    
     // Get user data before deletion for logging
-    const userToDelete = await User.findById(params.id);
+    const userToDelete = await findUserById(params.id);
     
     if (!userToDelete) {
       return NextResponse.json(
@@ -207,10 +213,10 @@ export async function DELETE(
     }
     
     // Delete the user
-    await User.findByIdAndDelete(params.id);
+    await deleteUser(params.id);
     
     // Log the deletion
-    await ActivityLog.create({
+    await createActivityLog({
       action: 'user_delete',
       userId: currentUser.id,
       targetUserId: params.id,
