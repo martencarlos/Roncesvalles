@@ -1,0 +1,136 @@
+/*
+ * Scoped visual world for /admin/dashboard.
+ * Light/dark surfaces come from the app tokens; the deep-green "today" board
+ * keeps its own fixed palette because it is a deliberately drenched surface.
+ */
+.dash-world {
+  --dash-hero: #0d372e;
+  --dash-hero-ink: #f8f4e8;
+  --dash-hero-muted: #c5d8ce;
+  --dash-lunch-bright: #f5cb7d;
+  --dash-dinner-bright: #a6d8f0;
+  --dash-lunch-mark: #9a6417;
+  --dash-dinner-mark: #237696;
+  --dash-lunch-soft: #fbf0d7;
+  --dash-lunch-ink: #6d4308;
+  --dash-dinner-soft: #e6f2f9;
+  --dash-dinner-ink: #195772;
+  --dash-accent-ink: #0b6b50;
+  --dash-positive: #146c4e;
+  --dash-negative: #b42318;
+  --dash-chart-line: var(--primary);
+  --dash-chart-ring: color-mix(in oklab, var(--primary) 18%, transparent);
+  --dash-panel-shadow:
+    0 1px 2px rgba(13, 55, 46, 0.04),
+    0 18px 42px -30px rgba(13, 55, 46, 0.32);
+}
+
+.dark .dash-world {
+  --dash-lunch-mark: #e7b65d;
+  --dash-dinner-mark: #79c2e3;
+  --dash-lunch-soft: #362b16;
+  --dash-lunch-ink: #f7d797;
+  --dash-dinner-soft: #112e3a;
+  --dash-dinner-ink: #b7e1f4;
+  --dash-accent-ink: var(--primary);
+  --dash-positive: var(--success);
+  --dash-negative: var(--destructive);
+  --dash-panel-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.18),
+    0 18px 42px -30px rgba(0, 0, 0, 0.55);
+}
+
+.dash-panel {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--dash-panel-shadow);
+}
+
+.dash-today {
+  background-color: var(--dash-hero);
+  color: var(--dash-hero-ink);
+  box-shadow:
+    0 1px 2px rgba(6, 31, 25, 0.18),
+    0 24px 48px -28px rgba(6, 39, 31, 0.6);
+}
+
+.dash-community {
+  background-color: var(--card);
+  background-color: color-mix(in oklab, var(--primary) 6%, var(--card));
+  border: 1px solid var(--border);
+  border-color: color-mix(in oklab, var(--primary) 16%, var(--border));
+  box-shadow: var(--dash-panel-shadow);
+}
+
+.dark .dash-community {
+  background-color: color-mix(in oklab, var(--primary) 9%, var(--card));
+  border-color: color-mix(in oklab, var(--primary) 22%, var(--border));
+}
+
+.dash-occupancy-fill,
+.dash-rank-bar {
+  transform-origin: left center;
+}
+
+.dash-chart-line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+
+@keyframes dash-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes dash-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dash-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes dash-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/*
+ * Motion is opt-in and reserved for data arriving or for active feedback:
+ * the trend line and two comparison bars draw once when data renders.
+ * Their static (reduced-motion) state is the fully visible final state.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .dash-chart-line {
+    animation: dash-draw 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .dash-chart-area {
+    animation: dash-fade 700ms cubic-bezier(0.22, 1, 0.36, 1) 100ms both;
+  }
+
+  .dash-occupancy-fill {
+    animation: dash-grow 800ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
+  }
+
+  .dash-rank-bar {
+    animation: dash-grow 720ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: calc(140ms + var(--dash-rank-delay, 0ms));
+  }
+
+  .dash-refresh-icon[data-loading="true"] {
+    animation: dash-spin 900ms linear infinite;
+  }
+}

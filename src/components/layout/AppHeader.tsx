@@ -82,6 +82,7 @@ export default function AppHeader() {
       <div className="mx-auto flex h-14 max-w-[1180px] items-center gap-3 px-4 sm:px-6 lg:px-8">
         <Link
           href="/"
+          aria-label="Sociedad Roncesvalles, inicio"
           className="flex shrink-0 items-center gap-2.5 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40"
         >
           <Image

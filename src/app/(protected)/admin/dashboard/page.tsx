@@ -1,48 +1,44 @@
-// src/app/(protected)/admin/dashboard/page.tsx
 import { Metadata } from "next";
 import { getServerSession } from "next-auth/next";
-import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { ArrowLeft } from "lucide-react";
-import { PageContainer, PageHeader } from "@/components/layout/PageShell";
+import { authOptions } from "@/lib/auth";
+import { PageContainer } from "@/components/layout/PageShell";
 import AdminDashboard from "@/components/admin/AdminDashboard";
+import "@/styles/dashboard.css";
 
 export const metadata: Metadata = {
-  title: "Panel de Estadísticas | Panel de Administración",
-  description: "Visualización de estadísticas y métricas del sistema",
+  title: "Panel de control | Administración",
+  description:
+    "Resumen operativo de la actividad, las reservas y la comunidad de Roncesvalles.",
 };
 
 export default async function AdminDashboardPage() {
-  // Check if user is authenticated and has it_admin role
   const session = await getServerSession(authOptions);
 
   if (!session) {
     redirect("/auth/signin?callbackUrl=/admin/dashboard");
   }
 
-  // Only IT admins can access the admin panel
   if (session.user.role !== "it_admin") {
     redirect("/unauthorized");
   }
 
-  return (
-    <PageContainer>
-      <PageHeader
-        title="Panel de Estadísticas"
-        description="Métricas de usuarios, reservas y actividad del sistema."
-        actions={
-          <Button asChild variant="outline" size="sm">
-            <Link href="/admin">
-              <ArrowLeft />
-              Volver
-            </Link>
-          </Button>
-        }
-      />
+  const todayLabel = new Intl.DateTimeFormat("es-ES", {
+    timeZone: "Europe/Madrid",
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  })
+    .format(new Date())
+    .replace(",", "");
 
-      <AdminDashboard />
+  return (
+    <PageContainer className="dash-world pb-16 pt-6 sm:pt-8">
+      <AdminDashboard
+        adminName={session.user.name}
+        todayLabel={todayLabel}
+      />
     </PageContainer>
   );
 }

@@ -31,10 +31,10 @@ const sections = [
   {
     href: "/admin/dashboard",
     icon: BarChart3,
-    title: "Panel de Estadísticas",
+    title: "Panel de control",
     description:
-      "Visualice estadísticas detalladas sobre usuarios, reservas y actividad del sistema con gráficos interactivos.",
-    action: "Ver Estadísticas",
+      "Consulte la actividad de hoy, las próximas reservas, la ocupación y el pulso de la comunidad.",
+    action: "Abrir panel",
     primary: true,
   },
   {

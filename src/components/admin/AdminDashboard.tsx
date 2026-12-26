@@ -1,247 +1,272 @@
-// src/components/admin/AdminDashboard.tsx
 "use client";
 
-import { useState, useEffect } from "react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Skeleton } from "@/components/ui/skeleton";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
-  Users,
-  LineChart,
-  Info,
-  Calendar,
-  LayoutGrid,
   AlertCircle,
+  ArrowLeft,
+  CalendarDays,
+  RefreshCw,
+  TriangleAlert,
 } from "lucide-react";
-import { format } from "date-fns";
-import { es } from "date-fns/locale";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import type { DashboardSnapshot } from "@/lib/dashboard-types";
+import BookingRhythm from "./dashboard/BookingRhythm";
+import CommunityWidget from "./dashboard/CommunityWidget";
+import { DashboardBodySkeleton } from "./dashboard/DashboardSkeleton";
+import { formatUpdatedTime } from "./dashboard/dashboard-format";
+import PulseRibbon from "./dashboard/PulseRibbon";
+import TodayBoard from "./dashboard/TodayBoard";
+import UpcomingReservations from "./dashboard/UpcomingReservations";
 
-// Import chart components
-import UserStatistics from "@/components/admin/dashboard/UserStatistics";
-import BookingStatistics from "@/components/admin/dashboard/BookingStatistics";
-import UserActivityStats from "@/components/admin/dashboard/UserActivityStats";
-import SystemSummary from "@/components/admin/dashboard/SystemSummary";
-
-// Dashboard types
-export interface UserStats {
-  totalUsers: number;
-  usersByRole: {
-    user: number;
-    admin: number;
-    it_admin: number;
-  };
-  newUsersThisMonth: number;
-  newUsersTrend: number[];
-  passwordResets: number;
-  passwordResetTrends?: {
-    month: string;
-    resets: number;
-  }[];
-  mostActiveUsers: {
-    name: string;
-    apartmentNumber?: number;
-    actions: number;
-  }[];
-  // Additional user activity statistics
-  sessionsByDevice: {
-    desktop: number;
-    mobile: number;
-    tablet: number;
-  };
-  geographicDistribution: {
-    location: string;
-    count: number;
-  }[];
-  // New login activity data
-  loginActivity: {
-    totalLogins: number;
-    loginsByUser: { 
-      userId: string; 
-      name: string; 
-      apartmentNumber?: number; 
-      count: number 
-    }[];
-    recentLogins: {
-      id: string;
-      userId: string;
-      userName: string;
-      apartmentNumber?: number;
-      timestamp: string;
-      deviceType: "desktop" | "mobile" | "tablet";
-      browser: string;
-      location: string;
-      ipAddress: string;
-    }[];
-    loginsByMonth: { month: string; count: number }[];
-    loginsByDevice: {
-      desktop: number;
-      mobile: number;
-      tablet: number;
-    };
-  };
+interface AdminDashboardProps {
+  adminName?: string | null;
+  todayLabel: string;
 }
 
-export interface BookingStats {
-  totalBookings: number;
-  totalConfirmed: number;
-  totalPending: number;
-  totalCancelled: number;
-  bookingsByMonth: {
-    month: string;
-    count: number;
-  }[];
-  bookingsByType: {
-    lunch: number;
-    dinner: number;
-  };
-  averageAttendees: number;
-  mostBookedApartments: {
-    apartmentNumber: number;
-    bookings: number;
-  }[];
-  // Additional booking statistics
-  bookingModifications: number;
-  bookingCancellations: number;
-  mostUsedTables: {
-    tableNumber: number;
-    count: number;
-  }[];
-  additionalServices: {
-    prepararFuego: number;
-    reservaHorno: number;
-  };
-}
-
-export default function AdminDashboard() {
-  const [userStats, setUserStats] = useState<UserStats | null>(null);
-  const [bookingStats, setBookingStats] = useState<BookingStats | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
-
-  useEffect(() => {
-    const fetchDashboardData = async () => {
-      setIsLoading(true);
-      setError("");
-
-      try {
-        const res = await fetch('/api/dashboard');
-        
-        if (!res.ok) {
-          if (res.status === 401) {
-            throw new Error("No autorizado para acceder a estos datos");
-          }
-          throw new Error("Error al cargar los datos del dashboard");
-        }
-        
-        const data = await res.json();
-        
-        setUserStats(data.userStats);
-        setBookingStats(data.bookingStats);
-        setLastUpdated(new Date());
-        
-      } catch (err) {
-        setError(
-          err instanceof Error ? err.message : "Error al cargar las estadísticas"
-        );
-        console.error(err);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    fetchDashboardData();
-  }, []);
-
-  if (isLoading) {
-    return (
-      <div className="space-y-4 sm:space-y-6">
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="rounded-xl border bg-card p-5">
-              <Skeleton className="h-4 w-24" />
-              <Skeleton className="mt-3 h-7 w-16" />
-            </div>
-          ))}
-        </div>
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-          {Array.from({ length: 2 }).map((_, i) => (
-            <div key={i} className="rounded-xl border bg-card p-5">
-              <Skeleton className="h-4 w-40" />
-              <Skeleton className="mt-4 h-64 w-full" />
-            </div>
-          ))}
-        </div>
+function DashboardErrorState({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      className="dash-panel rounded-[1.75rem] px-6 py-12 sm:px-10 sm:py-16"
+    >
+      <div className="max-w-lg">
+        <span className="grid size-11 place-items-center rounded-2xl bg-destructive/10 text-destructive">
+          <TriangleAlert aria-hidden="true" className="size-5" />
+        </span>
+        <h2 className="mt-4 text-xl font-semibold tracking-[-0.02em]">
+          No pudimos cargar el panel
+        </h2>
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+          {message}
+        </p>
+        <Button type="button" onClick={onRetry} className="mt-5">
+          <RefreshCw aria-hidden="true" />
+          Reintentar
+        </Button>
       </div>
+    </div>
+  );
+}
+
+async function requestDashboard(
+  signal?: AbortSignal
+): Promise<DashboardSnapshot> {
+  const response = await fetch("/api/dashboard", {
+    cache: "no-store",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      throw new Error(
+        "Tu sesión ha caducado. Vuelve a iniciar sesión para ver el panel."
+      );
+    }
+    throw new Error(
+      "El servidor no pudo preparar los datos. Inténtalo de nuevo en unos segundos."
     );
   }
 
+  return (await response.json()) as DashboardSnapshot;
+}
+
+function dashboardErrorMessage(caught: unknown): string {
+  return caught instanceof Error
+    ? caught.message
+    : "No se pudieron cargar los datos del panel.";
+}
+
+export default function AdminDashboard({
+  adminName,
+  todayLabel,
+}: AdminDashboardProps) {
+  const [data, setData] = useState<DashboardSnapshot | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const requestIdRef = useRef(0);
+  const firstName = adminName?.trim().split(/\s+/)[0] ?? "";
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const requestId = ++requestIdRef.current;
+
+    requestDashboard(controller.signal)
+      .then((payload) => {
+        if (requestId !== requestIdRef.current) return;
+        setData(payload);
+        setIsLoading(false);
+      })
+      .catch((caught: unknown) => {
+        if (caught instanceof Error && caught.name === "AbortError") return;
+        if (requestId !== requestIdRef.current) return;
+        setError(dashboardErrorMessage(caught));
+        setIsLoading(false);
+      });
+
+    return () => {
+      controller.abort();
+      requestIdRef.current += 1;
+    };
+  }, []);
+
+  const handleRefresh = async () => {
+    if (isLoading) return;
+    const requestId = ++requestIdRef.current;
+    setIsLoading(true);
+    setError(null);
+
+    try {
+      const payload = await requestDashboard();
+      if (requestId !== requestIdRef.current) return;
+      setData(payload);
+    } catch (caught) {
+      if (requestId !== requestIdRef.current) return;
+      setError(dashboardErrorMessage(caught));
+    } finally {
+      if (requestId === requestIdRef.current) setIsLoading(false);
+    }
+  };
+
+  const updatedLabel = data
+    ? `Actualizado a las ${formatUpdatedTime(data.generatedAt)}`
+    : "Cargando datos…";
+  const statusLabel = isLoading
+    ? data
+      ? "Actualizando datos…"
+      : "Cargando datos…"
+    : error
+      ? data
+        ? "No se pudo actualizar"
+        : "No se pudo cargar"
+      : updatedLabel;
+
   return (
-    <div className="space-y-4 sm:space-y-6">
-      {error && (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
-
-      {/* Last updated timestamp */}
-      <div className="flex justify-end text-xs sm:text-sm text-muted-foreground mb-1 sm:mb-2">
-        <div className="flex items-center gap-1">
-          <Info className="h-3 w-3" />
-          <span className="text-xs">
-            Actualizado: {format(lastUpdated, "d MMM, HH:mm", { locale: es })}
-          </span>
+    <div className="space-y-5 sm:space-y-6">
+      <header className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0">
+          <Link
+            href="/admin"
+            className="group inline-flex items-center gap-1.5 rounded-md text-[13px] font-medium text-muted-foreground outline-none transition-colors duration-200 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            <ArrowLeft
+              aria-hidden="true"
+              className="size-3.5 transition-transform duration-200 group-hover:-translate-x-0.5"
+            />
+            Volver al panel
+          </Link>
+          <h1 className="mt-3 text-[1.9rem] font-semibold leading-tight tracking-[-0.035em] sm:text-[2.3rem]">
+            {firstName ? `Hola, ${firstName}.` : "Hola de nuevo."}
+          </h1>
+          <p className="mt-2 max-w-[62ch] text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
+            Lo que viene en Roncesvalles, {todayLabel}.
+          </p>
         </div>
-      </div>
 
-      {userStats && bookingStats ? (
-        <Tabs defaultValue="system" className="w-full">
-          <TabsList className="mb-4 sm:mb-6 w-full justify-start overflow-x-auto scrollbar-hide flex-nowrap pb-1">
-            <TabsTrigger value="system" className="gap-1 min-w-fit">
-              <LayoutGrid className="h-3 w-3 sm:h-4 sm:w-4" />
-              <span className="hidden sm:inline text-sm">Resumen</span>
-            </TabsTrigger>
-            <TabsTrigger value="users" className="gap-1 min-w-fit">
-              <Users className="h-3 w-3 sm:h-4 sm:w-4" />
-              <span className="hidden sm:inline text-sm">Usuarios</span>
-            </TabsTrigger>
-            <TabsTrigger value="bookings" className="gap-1 min-w-fit">
-              <Calendar className="h-3 w-3 sm:h-4 sm:w-4" />
-              <span className="hidden sm:inline text-sm">Reservas</span>
-            </TabsTrigger>
-            <TabsTrigger value="activity" className="gap-1 min-w-fit">
-              <LineChart className="h-3 w-3 sm:h-4 sm:w-4" />
-              <span className="hidden sm:inline text-sm">Actividad</span>
-            </TabsTrigger>
-          </TabsList>
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            role="status"
+            aria-live="polite"
+            className="mr-1 inline-flex w-full items-center gap-1.5 text-xs text-muted-foreground sm:w-auto"
+          >
+            <span
+              aria-hidden="true"
+              className={`size-1.5 shrink-0 rounded-full ${
+                error ? "bg-destructive" : "bg-success"
+              }`}
+            />
+            {statusLabel}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleRefresh}
+            disabled={isLoading}
+            className="h-9 rounded-full px-4"
+          >
+            <RefreshCw
+              aria-hidden="true"
+              data-loading={isLoading}
+              className="dash-refresh-icon size-3.5"
+            />
+            {isLoading && data ? "Actualizando…" : "Actualizar"}
+          </Button>
+          <Button asChild size="sm" className="h-9 rounded-full px-4">
+            <Link href="/admin/bookings">
+              <CalendarDays aria-hidden="true" />
+              Gestionar reservas
+            </Link>
+          </Button>
+        </div>
+      </header>
 
-          {/* System Summary Tab */}
-          <TabsContent value="system">
-            <SystemSummary userStats={userStats} bookingStats={bookingStats} />
-          </TabsContent>
+      {data ? (
+        <div aria-busy={isLoading} className="space-y-5">
+          {error ? (
+            <Alert
+              variant="destructive"
+              className="rounded-2xl border-destructive/25 bg-destructive/[0.045] px-4 py-3.5"
+            >
+              <AlertCircle aria-hidden="true" />
+              <AlertTitle>No pudimos actualizar el panel</AlertTitle>
+              <AlertDescription className="text-foreground/75">
+                <p>{error} Se muestran los últimos datos disponibles.</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleRefresh}
+                  disabled={isLoading}
+                  className="mt-1 h-8 rounded-full"
+                >
+                  Reintentar
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : null}
 
-          {/* Users Tab */}
-          <TabsContent value="users">
-            <UserStatistics stats={userStats} />
-          </TabsContent>
+          <div className="grid gap-5 lg:grid-cols-12">
+            <div className="lg:col-span-8">
+              <TodayBoard today={data.today} />
+            </div>
+            <div className="lg:col-span-4">
+              <UpcomingReservations
+                upcoming={data.upcoming}
+                total={data.upcomingCount}
+                pending={data.pendingCount}
+              />
+            </div>
+          </div>
 
-          {/* Bookings Tab */}
-          <TabsContent value="bookings">
-            <BookingStatistics stats={bookingStats} />
-          </TabsContent>
+          <PulseRibbon week={data.week} community={data.community} />
 
-          {/* Activity Tab */}
-          <TabsContent value="activity">
-            <UserActivityStats userStats={userStats} bookingStats={bookingStats} />
-          </TabsContent>
-        </Tabs>
+          <div className="grid gap-5 lg:grid-cols-12">
+            <div className="lg:col-span-8">
+              <BookingRhythm
+                monthly={data.monthly}
+                serviceMix={data.serviceMix}
+              />
+            </div>
+            <div className="lg:col-span-4">
+              <CommunityWidget community={data.community} />
+            </div>
+          </div>
+        </div>
+      ) : error ? (
+        <DashboardErrorState message={error} onRetry={handleRefresh} />
       ) : (
-        <Alert className="bg-warning/10 border-warning/30 text-warning-foreground">
-          <AlertDescription className="flex items-center gap-2 text-sm">
-            <AlertCircle className="h-4 w-4 flex-shrink-0" />
-            No se pudieron cargar los datos del panel. Inténtelo más tarde.
-          </AlertDescription>
-        </Alert>
+        <div aria-busy="true">
+          <DashboardBodySkeleton />
+        </div>
       )}
     </div>
   );
