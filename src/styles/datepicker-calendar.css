@@ -15,12 +15,21 @@
 }
 
 /*
- * CSS fallback for the first unpositioned frame handled by our DatePicker
- * wrapper. Keep only translate(0px, 0px) hidden; once Floating UI sets the
- * real coordinates the popup is visible already centered.
+ * react-datepicker 9 renders its Floating UI popper at translate(0px, 0px)
+ * first and only learns the final coordinates after mounting, which makes the
+ * calendar flash at the left/top edge before jumping to its place.
+ *
+ * Every DatePicker in the app lives inside a `relative` container whose width
+ * matches the input, so the final position is deterministic: directly below
+ * that container, centered on it. Pin the popper there with !important so it
+ * is already in its final place on the very first paint. Floating UI still
+ * writes its inline coordinates, but they can no longer move the popup.
  */
-.react-datepicker-popper[style*="translate(0px, 0px)"] {
-  visibility: hidden;
+.react-datepicker-popper {
+  top: calc(100% + 10px) !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  will-change: auto !important;
 }
 
 .react-datepicker__header {

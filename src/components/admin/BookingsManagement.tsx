@@ -34,7 +34,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { format, isToday } from "date-fns";
 import { es } from "date-fns/locale";
-import DatePicker from "@/components/ui/date-picker";
+import DatePicker from "react-datepicker";
 import { registerLocale } from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import BookingFormModal from "@/components/BookingFormModal";

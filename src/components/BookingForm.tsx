@@ -17,7 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import DatePicker from "@/components/ui/date-picker";
+import DatePicker from "react-datepicker";
 import { registerLocale } from "react-datepicker";
 import { es } from "date-fns/locale/es";
 import { format, differenceInDays } from "date-fns";

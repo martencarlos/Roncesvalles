@@ -36,7 +36,7 @@ import ExportDialog from "@/components/ExportDialog";
 import Pagination from "@/components/Pagination";
 import { IBooking, MealType } from "@/models/Booking";
 import { IBlockedDate, BlockedMealType } from "@/models/BlockedDate";
-import DatePicker from "@/components/ui/date-picker";
+import DatePicker from "react-datepicker";
 import { registerLocale } from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import DeleteConfirmationDialog from "@/components/DeleteConfirmationDialog";
