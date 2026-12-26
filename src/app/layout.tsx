@@ -2,7 +2,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist } from "next/font/google";
 import "./globals.css";
-import "../styles/datepicker.css";
+import "../styles/datepicker-calendar.css";
 import { Toaster } from "sonner";
 import { NextAuthProvider } from "@/providers/NextAuthProvider";
 

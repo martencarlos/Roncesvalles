@@ -1,4 +1,4 @@
-/* src/styles/datepicker.css */
+/* src/styles/datepicker-calendar.css */
 .react-datepicker-wrapper {
   width: 100%;
 }
@@ -15,11 +15,9 @@
 }
 
 /*
- * Floating UI positions the popup just after it mounts. Before that first
- * measurement it renders with translate(0px, 0px), which makes the calendar
- * flash at the top-left of its container before jumping to its centered
- * position. Keep only that unpositioned frame hidden; once Floating UI sets
- * the real coordinates the popup becomes visible already centered.
+ * CSS fallback for the first unpositioned frame handled by our DatePicker
+ * wrapper. Keep only translate(0px, 0px) hidden; once Floating UI sets the
+ * real coordinates the popup is visible already centered.
  */
 .react-datepicker-popper[style*="translate(0px, 0px)"] {
   visibility: hidden;

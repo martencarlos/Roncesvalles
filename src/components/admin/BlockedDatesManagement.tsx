@@ -33,7 +33,7 @@ import {
   ShieldAlert,
   Flame,
 } from "lucide-react";
-import DatePicker from "react-datepicker";
+import DatePicker from "@/components/ui/date-picker";
 import { registerLocale } from "react-datepicker";
 import { es } from "date-fns/locale";
 import { format } from "date-fns";
