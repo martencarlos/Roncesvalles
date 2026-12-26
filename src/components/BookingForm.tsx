@@ -663,7 +663,7 @@ const BookingForm: React.FC<BookingFormProps> = ({
 
                   <div className="relative mb-4 aspect-video w-full overflow-hidden rounded-lg border border-border bg-muted/40 shadow-inner">
                     {/* Visual representation of tables layout */}
-                    <div className="absolute flex flex-col items-start justify-end h-full left-0 py-1 sm:py-4">
+                    <div className="absolute flex flex-col items-start justify-end h-full left-2 sm:left-10 py-1 sm:py-4">
                       {[2, 1].map((num) => (
                         <div key={num} className="m-0.5 sm:m-2">
                           <TableTile
@@ -687,7 +687,7 @@ const BookingForm: React.FC<BookingFormProps> = ({
                         />
                       ))}
                     </div>
-                    <div className="absolute flex flex-col items-end justify-end h-full right-0 py-1 sm:py-4">
+                    <div className="absolute flex flex-col items-end justify-end h-full right-2 sm:right-10 py-1 sm:py-4">
                       {[5, 6].map((num) => (
                         <div key={num} className="m-0.5 sm:m-2">
                           <TableTile
