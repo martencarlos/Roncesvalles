@@ -17,6 +17,7 @@ import { isUniqueViolation } from "@/lib/postgres";
 import { sendPushToConserje } from "@/lib/push-service";
 import { isOffSeason } from "@/lib/export-utils";
 import { isBookingDayInPast } from "@/lib/booking-policy";
+import { formatActivityDate } from "@/lib/activity-format";
 
 const MAX_PEOPLE_PER_TABLE = 8;
 
@@ -409,7 +410,7 @@ export async function PUT(
     const changeParts: string[] = [];
 
     if (dateHasChanged) {
-      changeParts.push(`fecha: ${new Date(originalBooking.date).toLocaleDateString('es-ES')} → ${new Date(updateData.date).toLocaleDateString('es-ES')}`);
+      changeParts.push(`fecha: ${formatActivityDate(originalBooking.date)} → ${formatActivityDate(updateData.date)}`);
     }
     if (mealTypeHasChanged) {
       const fromMeal = originalBooking.mealType === 'lunch' ? 'comida' : 'cena';
@@ -441,7 +442,7 @@ export async function PUT(
         user ? user.name : "Usuario"
       }${userRole} modificó reserva Apto #${
         updateData.apartmentNumber
-      }: ${new Date(updateData.date).toLocaleDateString('es-ES')}${changesSummary}`,
+      }: ${formatActivityDate(updateData.date)}${changesSummary}`,
     });
 
     // Notify conserje when a booking with concierge service has relevant changes
@@ -593,9 +594,7 @@ export async function DELETE(
         user ? user.name : "Usuario"
       }${userRole} canceló reserva Apto #${booking.apartmentNumber} para ${
         booking.mealType === "lunch" ? "comida" : "cena"
-      } el ${new Date(booking.date).toLocaleDateString(
-        "es-ES"
-      )} ${additionalDetails}`,
+      } el ${formatActivityDate(booking.date)} ${additionalDetails}`,
     });
 
     return NextResponse.json({ message: "Booking deleted successfully" });

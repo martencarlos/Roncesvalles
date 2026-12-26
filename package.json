@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "test": "node --test scripts/db/legacy-bookings.test.mjs scripts/booking-policy.test.mjs scripts/dashboard.test.mjs",
+    "test": "node --test scripts/db/legacy-bookings.test.mjs scripts/booking-policy.test.mjs scripts/dashboard.test.mjs scripts/activity.test.mjs",
     "db:schema": "node scripts/db/apply-schema.mjs",
     "db:import": "node scripts/db/import-from-mongodb.mjs",
     "db:verify": "node scripts/db/verify-migration.mjs",

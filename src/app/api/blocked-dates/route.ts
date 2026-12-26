@@ -10,6 +10,7 @@ import {
 } from "@/lib/repositories/blocked-dates";
 import { createActivityLog } from "@/lib/repositories/activity-logs";
 import { sendPushToConserje } from "@/lib/push-service";
+import { formatActivityDate } from "@/lib/activity-format";
 
 export async function GET(req: NextRequest) {
   try {
@@ -107,7 +108,7 @@ export async function POST(req: NextRequest) {
     await createActivityLog({
       action: "create",
       userId: session.user.id,
-      details: `Admin IT ${session.user.name} creó bloqueo de ${mealLabel} el ${blockDate.toLocaleDateString("es-ES")} por: ${reason}${fuegoDetail}`,
+      details: `Admin IT ${session.user.name} creó bloqueo de ${mealLabel} el ${formatActivityDate(blockDate)} por: ${reason}${fuegoDetail}`,
     });
 
     // Notify concierge via push when fire preparation is requested

@@ -5,6 +5,7 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import { deleteBlockedDate, findBlockedDateById } from "@/lib/repositories/blocked-dates";
 import { createActivityLog } from "@/lib/repositories/activity-logs";
+import { formatActivityDate } from "@/lib/activity-format";
 
 export async function DELETE(
   _req: NextRequest,
@@ -40,7 +41,7 @@ export async function DELETE(
     await createActivityLog({
       action: "delete",
       userId: session.user.id,
-      details: `Admin IT ${session.user.name} eliminó bloqueo de ${mealLabel} el ${new Date(block.date).toLocaleDateString("es-ES")} (${block.reason})`,
+      details: `Admin IT ${session.user.name} eliminó bloqueo de ${mealLabel} el ${formatActivityDate(block.date)} (${block.reason})`,
     });
 
     return NextResponse.json({ message: "Bloqueo eliminado correctamente" });

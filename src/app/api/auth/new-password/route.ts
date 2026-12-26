@@ -8,6 +8,7 @@ import {
 } from "@/lib/repositories/password-resets";
 import crypto from "crypto";
 import { hash } from "bcryptjs";
+import { createActivityLog } from "@/lib/repositories/activity-logs";
 
 // This endpoint handles setting a new password using a valid reset token
 export async function POST(req: NextRequest) {
@@ -64,6 +65,14 @@ export async function POST(req: NextRequest) {
     
     // Mark the reset token as completed instead of deleting it
     await completePasswordReset(resetRequest._id);
+
+    await createActivityLog({
+      action: "user_update",
+      userId: user._id,
+      targetUserId: user._id,
+      apartmentNumber: user.apartmentNumber,
+      details: `Usuario ${user.name} restableció su contraseña`,
+    });
     
     return NextResponse.json(
       { success: true, message: "Password updated successfully" },

@@ -10,6 +10,23 @@ import { createActivityLog } from '@/lib/repositories/activity-logs';
 import { authenticate } from '@/lib/auth-utils';
 import { ValidationError } from '@/lib/postgres';
 
+const FEEDBACK_STATUS_LABELS: Record<string, string> = {
+  new: 'Nuevo',
+  'in-progress': 'En progreso',
+  resolved: 'Resuelto',
+};
+
+const FEEDBACK_TYPE_LABELS: Record<string, string> = {
+  bug: 'Reporte de error',
+  feature: 'Sugerencia',
+  question: 'Pregunta',
+  other: 'Otro',
+};
+
+function feedbackStatusLabel(status: string): string {
+  return FEEDBACK_STATUS_LABELS[status] ?? status;
+}
+
 export async function PUT(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
@@ -42,12 +59,16 @@ export async function PUT(
     // Update feedback status
     const updatedFeedback = await updateFeedbackStatus(feedbackId, body.status);
     
-    // Log activity
-    await createActivityLog({
-      action: 'update',
-      userId: currentUser.id,
-      details: `Admin ha actualizado el estado del feedback #${feedbackId} a '${body.status}'`,
-    });
+    // A no-op save is not an auditable change.
+    if (body.status !== feedback.status) {
+      await createActivityLog({
+        action: 'update',
+        userId: currentUser.id,
+        apartmentNumber: feedback.apartmentNumber,
+        targetUserId: feedback.userId,
+        details: `Admin IT ${currentUser.name} cambió el estado del feedback #${feedbackId} de '${feedbackStatusLabel(feedback.status)}' a '${feedbackStatusLabel(body.status)}'`,
+      });
+    }
     
     return NextResponse.json(updatedFeedback);
     
@@ -98,7 +119,9 @@ export async function DELETE(
     await createActivityLog({
       action: 'delete',
       userId: currentUser.id,
-      details: `Admin ha eliminado el feedback #${feedbackId}`,
+      apartmentNumber: feedback.apartmentNumber,
+      targetUserId: feedback.userId,
+      details: `Admin IT ${currentUser.name} eliminó feedback #${feedbackId} (${FEEDBACK_TYPE_LABELS[feedback.type] ?? feedback.type})`,
     });
     
     return NextResponse.json({ message: "Feedback deleted successfully" });

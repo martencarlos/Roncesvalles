@@ -1,0 +1,73 @@
+/*
+ * Scoped palette for the activity ledger. The dark search dock shares the
+ * dashboard's evergreen/gold signature; light and dark surfaces use app tokens.
+ */
+.activity-world {
+  --activity-dock: #0d372e;
+  --activity-dock-ink: #f8f4e8;
+  --activity-dock-muted: #c5d8ce;
+  --activity-gold: #f5cb7d;
+  --activity-gold-ink: #173329;
+  --activity-booking-ink: #0b6b50;
+  --activity-booking-soft: #e6f3ed;
+  --activity-user-ink: #1f5f85;
+  --activity-user-soft: #e7f1f8;
+  --activity-feedback-ink: #87570f;
+  --activity-feedback-soft: #fbf0d9;
+  --activity-block-ink: #a33a32;
+  --activity-block-soft: #fbeae8;
+  --activity-other-ink: #526168;
+  --activity-other-soft: #eef1f2;
+  --activity-shadow:
+    0 1px 2px rgba(13, 55, 46, 0.04),
+    0 18px 42px -30px rgba(13, 55, 46, 0.32);
+}
+
+.dark .activity-world {
+  --activity-booking-ink: #76d9b4;
+  --activity-booking-soft: #113a2d;
+  --activity-user-ink: #8dc9ed;
+  --activity-user-soft: #122d3e;
+  --activity-feedback-ink: #f0c36f;
+  --activity-feedback-soft: #382b15;
+  --activity-block-ink: #f1a39c;
+  --activity-block-soft: #3b1d1b;
+  --activity-other-ink: #c2cfce;
+  --activity-other-soft: #273536;
+  --activity-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.18),
+    0 18px 42px -30px rgba(0, 0, 0, 0.55);
+}
+
+.activity-panel {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--activity-shadow);
+}
+
+.activity-dock {
+  background-color: var(--activity-dock);
+  color: var(--activity-dock-ink);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 1px 2px rgba(6, 31, 25, 0.18),
+    0 24px 48px -28px rgba(6, 39, 31, 0.6);
+}
+
+.activity-search::-webkit-search-cancel-button,
+.activity-search::-webkit-search-decoration {
+  -webkit-appearance: none;
+  display: none;
+}
+
+@keyframes activity-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .activity-spinning {
+    animation: activity-spin 900ms linear infinite;
+  }
+}

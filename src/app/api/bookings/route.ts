@@ -18,6 +18,7 @@ import { isUniqueViolation } from '@/lib/postgres';
 import { sendPushToConserje } from '@/lib/push-service';
 import { isOffSeason } from '@/lib/export-utils';
 import { isBookingDayInPast, isStaffRole } from '@/lib/booking-policy';
+import { formatActivityDate } from '@/lib/activity-format';
 
 const MAX_PEOPLE_PER_TABLE = 8;
 
@@ -306,7 +307,7 @@ export async function POST(req: NextRequest) {
       action: 'create',
       apartmentNumber,
       userId: currentUser.id,
-      details: `${user ? user.name : 'Usuario'}${userRole} ha reservado para Apto. #${apartmentNumber} las mesas ${requestedTables.join(', ')} para ${body.mealType === 'lunch' ? 'comida' : 'cena'} el ${new Date(body.date).toLocaleDateString('es-ES')}${additionalDetails}`,
+      details: `${user ? user.name : 'Usuario'}${userRole} ha reservado para Apto. #${apartmentNumber} las mesas ${requestedTables.join(', ')} para ${body.mealType === 'lunch' ? 'comida' : 'cena'} el ${formatActivityDate(body.date)}${additionalDetails}`,
     });
 
     // Notify conserje via push when a booking requires concierge service

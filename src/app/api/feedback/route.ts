@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
       action: 'create',
       userId: currentUser.id,
       apartmentNumber: currentUser.apartmentNumber,
-      details: `Usuario ${name} ha enviado un feedback de tipo '${type}'`,
+      details: `Usuario ${currentUser.name} envió feedback de tipo '${getFeedbackTypeLabel(type)}'${currentUser.apartmentNumber ? ` · Apto. #${currentUser.apartmentNumber}` : ''}`,
     });
     
     // Send email notification to admin
