@@ -112,6 +112,16 @@
     scrollbar-gutter: stable;
     -webkit-text-size-adjust: 100%;
   }
+  /*
+   * Radix locks body scroll with react-remove-scroll, which also adds
+   * margin-right to compensate for the hidden scrollbar. scrollbar-gutter:
+   * stable already reserves that space, so the extra offset double-compensates
+   * and shifts the page horizontally while a dialog is open.
+   */
+  html body[data-scroll-locked] {
+    margin-right: 0 !important;
+    padding-right: 0 !important;
+  }
   body {
     @apply bg-background text-foreground;
     font-feature-settings: "cv11", "ss01";
@@ -125,7 +135,6 @@
     @apply tracking-tight text-balance;
   }
 
-  /* Reserve the scrollbar gutter so scroll-locking (dialogs) causes no layout shift */
   button,
   a[role="button"],
   .button,

@@ -51,7 +51,9 @@ const TableTile: React.FC<{
   selected: boolean;
   booked: boolean;
   onToggle: (n: number) => void;
-}> = ({ number, selected, booked, onToggle }) => {
+  orientation?: "horizontal" | "vertical";
+}> = ({ number, selected, booked, onToggle, orientation = "horizontal" }) => {
+  const isVertical = orientation === "vertical";
   const tableClass = booked
     ? "border-border bg-muted text-muted-foreground cursor-not-allowed"
     : selected
@@ -60,17 +62,27 @@ const TableTile: React.FC<{
 
   const chairClass = booked ? "bg-border" : selected ? "bg-primary" : "bg-warning/50";
 
-  const chairs = (position: "top" | "bottom") => (
-    <span
-      className={`absolute left-1/2 flex -translate-x-1/2 gap-1 ${
-        position === "top" ? "top-0" : "bottom-0"
-      }`}
-    >
-      {[0, 1, 2, 3].map((i) => (
-        <span key={i} className={`h-1.5 w-1.5 rounded-full ${chairClass}`} />
-      ))}
-    </span>
-  );
+  const chairs = (position: "top" | "bottom" | "left" | "right") => {
+    const isVerticalChair = position === "left" || position === "right";
+
+    return (
+      <span
+        className={`absolute flex gap-1 ${
+          isVerticalChair
+            ? `top-1/2 -translate-y-1/2 flex-col ${
+                position === "left" ? "left-0" : "right-0"
+              }`
+            : `left-1/2 -translate-x-1/2 ${
+                position === "top" ? "top-0" : "bottom-0"
+              }`
+        }`}
+      >
+        {[0, 1, 2, 3].map((i) => (
+          <span key={i} className={`h-1.5 w-1.5 rounded-full ${chairClass}`} />
+        ))}
+      </span>
+    );
+  };
 
   return (
     <button
@@ -79,11 +91,19 @@ const TableTile: React.FC<{
       aria-pressed={selected}
       aria-label={`Mesa ${number}`}
       onClick={() => onToggle(number)}
-      className="group relative flex h-12 w-16 items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:h-16 sm:w-24"
+      className={`group relative flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+        isVertical
+          ? "h-16 w-12 sm:h-24 sm:w-16"
+          : "h-12 w-16 sm:h-16 sm:w-24"
+      }`}
     >
-      {chairs("top")}
+      {chairs(isVertical ? "left" : "top")}
       <span
-        className={`relative flex h-8 w-14 items-center justify-center rounded-md border-2 text-sm font-bold shadow-sm transition-all duration-200 sm:h-11 sm:w-20 sm:text-base ${tableClass}`}
+        className={`relative flex items-center justify-center rounded-md border-2 text-sm font-bold shadow-sm transition-all duration-200 sm:text-base ${
+          isVertical
+            ? "h-14 w-8 sm:h-20 sm:w-11"
+            : "h-8 w-14 sm:h-11 sm:w-20"
+        } ${tableClass}`}
       >
         {number}
         {booked && (
@@ -95,7 +115,7 @@ const TableTile: React.FC<{
           </span>
         )}
       </span>
-      {chairs("bottom")}
+      {chairs(isVertical ? "right" : "bottom")}
     </button>
   );
 };
@@ -643,14 +663,15 @@ const BookingForm: React.FC<BookingFormProps> = ({
 
                   <div className="relative mb-4 aspect-video w-full overflow-hidden rounded-lg border border-border bg-muted/40 shadow-inner">
                     {/* Visual representation of tables layout */}
-                    <div className="absolute flex flex-col items-start justify-end h-full left-0 py-2 sm:py-4">
+                    <div className="absolute flex flex-col items-start justify-end h-full left-0 py-1 sm:py-4">
                       {[2, 1].map((num) => (
-                        <div key={num} className="m-1 sm:m-2">
+                        <div key={num} className="m-0.5 sm:m-2">
                           <TableTile
                             number={num}
                             selected={isSelected(num)}
                             booked={isBooked(num)}
                             onToggle={toggleTable}
+                            orientation="vertical"
                           />
                         </div>
                       ))}
@@ -666,14 +687,15 @@ const BookingForm: React.FC<BookingFormProps> = ({
                         />
                       ))}
                     </div>
-                    <div className="absolute flex flex-col items-end justify-end h-full right-0 py-2 sm:py-4">
+                    <div className="absolute flex flex-col items-end justify-end h-full right-0 py-1 sm:py-4">
                       {[5, 6].map((num) => (
-                        <div key={num} className="m-1 sm:m-2">
+                        <div key={num} className="m-0.5 sm:m-2">
                           <TableTile
                             number={num}
                             selected={isSelected(num)}
                             booked={isBooked(num)}
                             onToggle={toggleTable}
+                            orientation="vertical"
                           />
                         </div>
                       ))}
